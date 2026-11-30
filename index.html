@@ -196,6 +196,7 @@
     <button id="m1">틸트</button>
   </div>
   <button id="btn_boost">BOOST</button>
+  <button id="btn_tspd">틸트 보통</button>
   <div class="grow"></div>
   <button id="btn_cam">📷</button>
   <button id="btn_flip" style="display:none">⟲</button>
@@ -276,9 +277,16 @@ const TX_HZ     = 30.0;
 
 const WALK_UP   = 0.17;    // walk, seconds for 0 -> base MAX while held
 const WALK_DN   = 0.42;    // walk, seconds for base MAX -> 0 when released
-const TILT_FULL = 0.125;    // roll / pitch, seconds for 0 -> MAX (rate limit, held and released)
-const YAW_FULL  = 0.3;     // yaw slider, seconds for 0 -> MAX
-const APP_VER   = 'v50';
+// tilt speed (v51): seconds for 0 -> MAX, roll / pitch (r) and yaw (y), held and released; button cycles, kept
+// in localStorage. The Pi (RL33) slews no faster than 0.125 / 0.3 s, so the controller sets the speed.
+const TILT_SPEEDS = [
+  {n:'빠름', r:0.125, y:0.3},
+  {n:'보통', r:0.3,   y:0.5},
+  {n:'느림', r:0.5,   y:0.8},
+];
+let tspd = 1;
+try { const v = parseInt(localStorage.getItem('tilt_speed'), 10); if (v >= 0 && v < TILT_SPEEDS.length) tspd = v; } catch(e) {}
+const APP_VER   = 'v51';
 
 const VX_MAX = 400, VX_MIN = -400;   // mm/s (v46: 350 -> 400)
 const VZ_MAX = 400;                   // mm/s
@@ -499,10 +507,11 @@ function tick(){
     wknobTo(-S.vz / hz, S.vx >= 0 ? S.vx / hi : -S.vx / lo);
     if (!rDrag) $('s_vr').value = -S.vr;
   }else{
-    const k = 1 / (TILT_FULL * TX_HZ);     // fraction of MAX per frame
+    const sp = TILT_SPEEDS[tspd];
+    const k = 1 / (sp.r * TX_HZ);          // fraction of MAX per frame
     ftr = slew(ftr, tDrag ? T.tr : 0, TR_MAX * k);
     ftp = slew(ftp, tDrag ? T.tp : 0, TP_MAX * k);
-    fty = slew(fty, yDrag ? T.ty : 0, TY_MAX / (YAW_FULL * TX_HZ));
+    fty = slew(fty, yDrag ? T.ty : 0, TY_MAX / (sp.y * TX_HZ));
     if (!yDrag) $('s_ty').value = Math.round(fty);
     S.tr = Math.round(clamp(ftr, -TR_MAX, TR_MAX));
     S.tp = Math.round(clamp(ftp, -TP_MAX, TP_MAX));
@@ -651,6 +660,13 @@ eSit.onclick  = () => {
   emoUi(); paint(); send(true);
 };
 setInterval(emoUi, 100);
+function tspdUi(){ $('btn_tspd').textContent = '틸트 ' + TILT_SPEEDS[tspd].n; }
+$('btn_tspd').onclick = () => {
+  tspd = (tspd + 1) % TILT_SPEEDS.length;
+  try { localStorage.setItem('tilt_speed', String(tspd)); } catch(e) {}
+  tspdUi();
+};
+tspdUi();
 $('btn_boost').onclick = () => {
   boost = !boost;
   $('btn_boost').classList.toggle('on', boost);
