@@ -274,7 +274,7 @@ const WALK_UP   = 0.17;    // walk, seconds for 0 -> base MAX while held
 const WALK_DN   = 0.42;    // walk, seconds for base MAX -> 0 when released
 const TILT_FULL = 0.125;    // roll / pitch, seconds for 0 -> MAX (rate limit, held and released)
 const YAW_FULL  = 0.3;     // yaw slider, seconds for 0 -> MAX
-const APP_VER   = 'v46';
+const APP_VER   = 'v47';
 
 const VX_MAX = 400, VX_MIN = -400;   // mm/s (v46: 350 -> 400)
 const VZ_MAX = 400;                   // mm/s
@@ -331,15 +331,17 @@ const SVC = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
 const RXC = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
 const TXC = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';   // notify: lines from the Pi through the bridge
 
-/* stop / error lines from the Pi (RL28): <E,code,text*CS>
-   0 normal stop (button), 1 battery low, 2 drive fault, 3 sensor data missing, 4 fall, 5 start refused */
-const ERR_NAME = {0:'STOPPED', 1:'BATTERY LOW', 2:'DRIVE FAULT', 3:'SENSOR LOST', 4:'FALL', 5:'START REFUSED'};
+/* stop / error lines from the Pi (RL28, RL29): <E,code,text*CS>
+   0 normal stop / check ok, 1 battery low, 2 drive fault, 3 sensor data missing, 4 fall, 5 start refused,
+   6 start-up actuator check failing (resent every 2 s), 7 error scan after homing failed */
+const ERR_NAME = {0:'OK / STOPPED', 1:'BATTERY LOW', 2:'DRIVE FAULT', 3:'SENSOR LOST', 4:'FALL', 5:'START REFUSED',
+                  6:'ACTUATOR CHECK', 7:'SCAN FAILED'};
 let errLast = '', errLastT = -1e9, errTimer = null;
 function showErr(code, text){
   const el = $('errbar');
   el.textContent = '';
   const b = document.createElement('div');
-  b.textContent = code ? `STOP E${code}  ${ERR_NAME[code] || 'ERROR'}` : (ERR_NAME[0]);
+  b.textContent = code ? `E${code}  ${ERR_NAME[code] || 'ERROR'}` : ERR_NAME[0];
   const sm = document.createElement('small');
   sm.textContent = text + (code ? '   (tap to close)' : '');
   el.append(b, sm);
