@@ -129,6 +129,7 @@
 
   .val{font-size:.62rem;color:var(--txt)}
   .out .eb{color:var(--red);font-weight:700}
+  .out .lowb{color:var(--org);font-weight:700}
   .out{font-size:0.55rem;color:var(--mut);line-height:1.7;
        background:#0a0c10;border:1px solid #21262d;border-radius:8px;padding:7px}
   .hide{display:none !important}
@@ -275,7 +276,7 @@ const WALK_UP   = 0.17;    // walk, seconds for 0 -> base MAX while held
 const WALK_DN   = 0.42;    // walk, seconds for base MAX -> 0 when released
 const TILT_FULL = 0.125;    // roll / pitch, seconds for 0 -> MAX (rate limit, held and released)
 const YAW_FULL  = 0.3;     // yaw slider, seconds for 0 -> MAX
-const APP_VER   = 'v48';
+const APP_VER   = 'v49';
 
 const VX_MAX = 400, VX_MIN = -400;   // mm/s (v46: 350 -> 400)
 const VZ_MAX = 400;                   // mm/s
@@ -296,6 +297,8 @@ let boost = false;
 let dev = null, rxc = null, txc = null, connected = false;
 let odoVx = 0, odoVy = 0, odoT = -1e9, telBuf = '';   // leg odometry from the Pi (RL21 telemetry)
 let telErr = 0, telBat = -1, telT = -1e9;            // status line from the Pi (RL30): error code, battery % (-1 unknown)
+let telV = -1;                                        // battery voltage [V] from the status line (RL31), -1 unknown
+const VBAT_WARN = 20.5;                               // V, battery text orange below this (Pi stops at VBAT_CUT 20.0)
 let txBusy = false, txPend = false, lastStr = '';
 let txLen = 0, txErr = 0, txErrMsg = '';
 const BLE_CHUNK = 20;      // max bytes per BLE write (ATT MTU 23 - 3)
@@ -354,8 +357,8 @@ function showErr(code, text){
 }
 
 /* lines from the Pi through the ESP32 bridge (BLE notify), XOR checksum of the body like the command lines:
-   <T,err,bat,vx_mm,vz_mm*CS>  status, 5 Hz while the policy runs (RL30): err code (0 ok), bat % (-1 = not measured),
-                               leg odometry vx forward / vz left [mm/s]
+   <T,err,bat,vx_mm,vz_mm,vbat*CS>  status, 5 Hz while the policy runs (RL30): err code (0 ok), bat % (-1 = not measured),
+                               leg odometry vx forward / vz left [mm/s], vbat battery voltage in 0.01 V (RL31, -1 unknown)
    <E,code,text*CS>            stop / error event with the reason text (RL28, RL29)
    <O,vx_mm,vy_mm*CS>          older odometry line (RL21-RL29) */
 function onTel(ev){
@@ -378,6 +381,7 @@ function onTel(ev){
       telErr = e; telBat = isNaN(b) ? -1 : b; telT = now;
       odoVx = parseInt(p[3], 10) / 1000; odoVy = parseInt(p[4], 10) / 1000;
       odoT = now;
+      if (p.length >= 6){ const cv = parseInt(p[5], 10); if (!isNaN(cv) && cv > 0) telV = cv / 100; }
     } else if (p[0] === 'O' && p.length >= 3){
       odoVx = parseInt(p[1], 10) / 1000; odoVy = parseInt(p[2], 10) / 1000;
       odoT = performance.now();
@@ -519,8 +523,12 @@ function paint(){
   const tl = connected && performance.now() - telT < 1500;
   const sp = document.createElement('span');
   sp.className = telErr ? 'eb' : '';
-  sp.textContent = `   err ${telErr ? 'E' + telErr : (tl ? '0' : '--')}  bat ${telBat >= 0 ? telBat + '%' : '--'}`;
-  $('out').append(sp);
+  sp.textContent = `   err ${telErr ? 'E' + telErr : (tl ? '0' : '--')}`;
+  const bp = document.createElement('span');
+  const bt = [telBat >= 0 ? telBat + '%' : '', telV > 0 ? telV.toFixed(1) + 'V' : ''].filter(x => x).join(' ');
+  bp.className = telV > 0 && telV < VBAT_WARN ? 'lowb' : '';
+  bp.textContent = `  bat ${bt || '--'}`;
+  $('out').append(sp, bp);
   // measured speed (leg odometry on the Pi), shown while lines arrive
   const live = connected && performance.now() - odoT < 1500;
   $('v_odo').classList.toggle('live', live);
