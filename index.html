@@ -130,6 +130,7 @@
   .val{font-size:.62rem;color:var(--txt)}
   .out .eb{color:var(--red);font-weight:700}
   .out .lowb{color:var(--org);font-weight:700}
+  .out .hot{color:var(--red);font-weight:700}
   .out{font-size:0.55rem;color:var(--mut);line-height:1.7;
        background:#0a0c10;border:1px solid #21262d;border-radius:8px;padding:7px}
   .hide{display:none !important}
@@ -150,6 +151,7 @@
           line-height:1.35;box-shadow:0 4px 18px rgba(0,0,0,.5)}
   #errbar.show{display:block}
   #errbar.info{background:var(--dim)}
+  #errbar.warn{background:var(--org)}
   #errbar small{display:block;font-weight:400;font-size:.68rem;opacity:.9;word-break:break-all}
   /* emotes (v44): wave / bow one-shot (a = 2 / 3 pulse), sit toggle (a = 4 while on) */
   .emo{display:flex;flex-direction:column;gap:4px;width:100%;margin-top:4px}
@@ -276,7 +278,7 @@ const WALK_UP   = 0.17;    // walk, seconds for 0 -> base MAX while held
 const WALK_DN   = 0.42;    // walk, seconds for base MAX -> 0 when released
 const TILT_FULL = 0.125;    // roll / pitch, seconds for 0 -> MAX (rate limit, held and released)
 const YAW_FULL  = 0.3;     // yaw slider, seconds for 0 -> MAX
-const APP_VER   = 'v49';
+const APP_VER   = 'v50';
 
 const VX_MAX = 400, VX_MIN = -400;   // mm/s (v46: 350 -> 400)
 const VZ_MAX = 400;                   // mm/s
@@ -299,6 +301,8 @@ let odoVx = 0, odoVy = 0, odoT = -1e9, telBuf = '';   // leg odometry from the P
 let telErr = 0, telBat = -1, telT = -1e9;            // status line from the Pi (RL30): error code, battery % (-1 unknown)
 let telV = -1;                                        // battery voltage [V] from the status line (RL31), -1 unknown
 const VBAT_WARN = 20.5;                               // V, battery text orange below this (Pi stops at VBAT_CUT 20.0)
+let telHeat = -1;                                     // hottest knee drive in % of the Pi's HEAT_I_HIGH^2 (RL33), -1 unknown
+const HEAT_WARN_PCT = 59;                             // = (HEAT_I_WARN / HEAT_I_HIGH)^2 = (10 / 13)^2 on the Pi
 let txBusy = false, txPend = false, lastStr = '';
 let txLen = 0, txErr = 0, txErrMsg = '';
 const BLE_CHUNK = 20;      // max bytes per BLE write (ATT MTU 23 - 3)
@@ -338,9 +342,10 @@ const TXC = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';   // notify: lines from the 
 
 /* stop / error lines from the Pi (RL28, RL29): <E,code,text*CS>
    0 normal stop / check ok, 1 battery low, 2 drive fault, 3 sensor data missing, 4 fall, 5 start refused,
-   6 start-up actuator check failing (resent every 2 s), 7 error scan after homing failed */
+   6 start-up actuator check failing (resent every 2 s), 7 error scan after homing failed,
+   8 knee heat warning, 9 knee heat high (RL33: warnings only, the robot keeps walking; err stays as it is) */
 const ERR_NAME = {0:'OK / STOPPED', 1:'BATTERY LOW', 2:'DRIVE FAULT', 3:'SENSOR LOST', 4:'FALL', 5:'START REFUSED',
-                  6:'ACTUATOR CHECK', 7:'SCAN FAILED'};
+                  6:'ACTUATOR CHECK', 7:'SCAN FAILED', 8:'HEAT WARNING', 9:'HEAT HIGH'};
 let errLast = '', errLastT = -1e9, errTimer = null;
 function showErr(code, text){
   const el = $('errbar');
@@ -350,15 +355,16 @@ function showErr(code, text){
   const sm = document.createElement('small');
   sm.textContent = text + (code ? '   (tap to close)' : '');
   el.append(b, sm);
-  el.className = code ? 'show' : 'show info';
+  el.className = code === 8 ? 'show warn' : (code ? 'show' : 'show info');
   clearTimeout(errTimer);
-  if (!code) errTimer = setTimeout(() => { el.className = ''; }, 4000);
+  if (!code || code === 8) errTimer = setTimeout(() => { el.className = ''; }, code ? 6000 : 4000);
   if (code && navigator.vibrate) navigator.vibrate([250, 120, 250]);
 }
 
 /* lines from the Pi through the ESP32 bridge (BLE notify), XOR checksum of the body like the command lines:
-   <T,err,bat,vx_mm,vz_mm,vbat*CS>  status, 5 Hz while the policy runs (RL30): err code (0 ok), bat % (-1 = not measured),
-                               leg odometry vx forward / vz left [mm/s], vbat battery voltage in 0.01 V (RL31, -1 unknown)
+   <T,err,bat,vx_mm,vz_mm,vbat,heat*CS>  status, 5 Hz while the policy runs (RL30): err code (0 ok), bat % (-1 = not measured),
+                               leg odometry vx forward / vz left [mm/s], vbat battery voltage in 0.01 V (RL31, -1 unknown),
+                               heat = hottest knee drive in % of the high level (RL33, -1 unknown)
    <E,code,text*CS>            stop / error event with the reason text (RL28, RL29)
    <O,vx_mm,vy_mm*CS>          older odometry line (RL21-RL29) */
 function onTel(ev){
@@ -382,6 +388,7 @@ function onTel(ev){
       odoVx = parseInt(p[3], 10) / 1000; odoVy = parseInt(p[4], 10) / 1000;
       odoT = now;
       if (p.length >= 6){ const cv = parseInt(p[5], 10); if (!isNaN(cv) && cv > 0) telV = cv / 100; }
+      if (p.length >= 7){ const hp = parseInt(p[6], 10); telHeat = isNaN(hp) ? -1 : hp; }
     } else if (p[0] === 'O' && p.length >= 3){
       odoVx = parseInt(p[1], 10) / 1000; odoVy = parseInt(p[2], 10) / 1000;
       odoT = performance.now();
@@ -389,7 +396,8 @@ function onTel(ev){
       const now = performance.now();              // the Pi sends each error line 3 times
       const e = parseInt(p[1], 10) || 0;
       if (body !== errLast || now - errLastT > 3000) showErr(e, p.slice(2).join(','));
-      errLast = body; errLastT = now; telErr = e;
+      errLast = body; errLastT = now;
+      if (e < 8) telErr = e;                       // 8 / 9 are warnings: the robot keeps running
     }
   }
   if (telBuf.length > 256) telBuf = '';
@@ -528,7 +536,10 @@ function paint(){
   const bt = [telBat >= 0 ? telBat + '%' : '', telV > 0 ? telV.toFixed(1) + 'V' : ''].filter(x => x).join(' ');
   bp.className = telV > 0 && telV < VBAT_WARN ? 'lowb' : '';
   bp.textContent = `  bat ${bt || '--'}`;
-  $('out').append(sp, bp);
+  const hpn = document.createElement('span');
+  hpn.className = telHeat >= 100 ? 'hot' : (telHeat >= HEAT_WARN_PCT ? 'lowb' : '');
+  hpn.textContent = `  heat ${telHeat >= 0 ? telHeat + '%' : '--'}`;
+  $('out').append(sp, bp, hpn);
   // measured speed (leg odometry on the Pi), shown while lines arrive
   const live = connected && performance.now() - odoT < 1500;
   $('v_odo').classList.toggle('live', live);
