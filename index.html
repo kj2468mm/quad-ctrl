@@ -142,6 +142,13 @@
   #btn_jump:disabled{opacity:.35;border-color:var(--line);color:inherit}
   #btn_jump .cool{position:absolute;inset:0;background:#58a6ff40;transform:scaleX(0);transform-origin:left}
   #btn_jump.cooling:disabled{opacity:1;border-color:#58a6ff;color:#58a6ff}
+  /* stop / error banner from the Pi (v45): red for an error stop (tap to close), grey 4 s for a normal stop */
+  #errbar{position:fixed;left:10px;right:10px;top:calc(env(safe-area-inset-top) + 8px);z-index:60;display:none;
+          padding:10px 12px;border-radius:8px;background:var(--red);color:#fff;font-size:.85rem;font-weight:700;
+          line-height:1.35;box-shadow:0 4px 18px rgba(0,0,0,.5)}
+  #errbar.show{display:block}
+  #errbar.info{background:var(--dim)}
+  #errbar small{display:block;font-weight:400;font-size:.68rem;opacity:.9;word-break:break-all}
   /* emotes (v44): wave / bow one-shot (a = 2 / 3 pulse), sit toggle (a = 4 while on) */
   .emo{display:flex;flex-direction:column;gap:4px;width:100%;margin-top:4px}
   .emo button{width:100%;padding:8px 0;font-weight:700;border-radius:8px;white-space:nowrap;
@@ -168,6 +175,7 @@
 </style>
 </head>
 <body>
+<div id="errbar"></div>
 
 <video id="cam" playsinline muted autoplay></video>
 
@@ -266,7 +274,7 @@ const WALK_UP   = 0.17;    // walk, seconds for 0 -> base MAX while held
 const WALK_DN   = 0.42;    // walk, seconds for base MAX -> 0 when released
 const TILT_FULL = 0.125;    // roll / pitch, seconds for 0 -> MAX (rate limit, held and released)
 const YAW_FULL  = 0.3;     // yaw slider, seconds for 0 -> MAX
-const APP_VER   = 'v44';
+const APP_VER   = 'v45';
 
 const VX_MAX = 350, VX_MIN = -350;   // mm/s
 const VZ_MAX = 400;                   // mm/s
@@ -323,6 +331,24 @@ const SVC = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
 const RXC = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
 const TXC = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';   // notify: lines from the Pi through the bridge
 
+/* stop / error lines from the Pi (RL28): <E,code,text*CS>
+   0 normal stop (button), 1 battery low, 2 drive fault, 3 sensor data missing, 4 fall, 5 start refused */
+const ERR_NAME = {0:'STOPPED', 1:'BATTERY LOW', 2:'DRIVE FAULT', 3:'SENSOR LOST', 4:'FALL', 5:'START REFUSED'};
+let errLast = '', errLastT = -1e9, errTimer = null;
+function showErr(code, text){
+  const el = $('errbar');
+  el.textContent = '';
+  const b = document.createElement('div');
+  b.textContent = code ? `STOP E${code}  ${ERR_NAME[code] || 'ERROR'}` : (ERR_NAME[0]);
+  const sm = document.createElement('small');
+  sm.textContent = text + (code ? '   (tap to close)' : '');
+  el.append(b, sm);
+  el.className = code ? 'show' : 'show info';
+  clearTimeout(errTimer);
+  if (!code) errTimer = setTimeout(() => { el.className = ''; }, 4000);
+  if (code && navigator.vibrate) navigator.vibrate([250, 120, 250]);
+}
+
 /* telemetry line <O,vx_mm,vy_mm*CS> (XOR checksum of the body, same as the command lines) */
 function onTel(ev){
   telBuf += new TextDecoder().decode(ev.target.value);
@@ -340,6 +366,10 @@ function onTel(ev){
     if (p[0] === 'O' && p.length >= 3){
       odoVx = parseInt(p[1], 10) / 1000; odoVy = parseInt(p[2], 10) / 1000;
       odoT = performance.now();
+    } else if (p[0] === 'E' && p.length >= 2){
+      const now = performance.now();              // the Pi sends each error line 3 times
+      if (body !== errLast || now - errLastT > 3000) showErr(parseInt(p[1], 10) || 0, p.slice(2).join(','));
+      errLast = body; errLastT = now;
     }
   }
   if (telBuf.length > 256) telBuf = '';
@@ -615,6 +645,7 @@ let rDrag = false, rv = 0;
 
 /* ---------------- 2d tilt pad ---------------- */
 $('ver').textContent = APP_VER;
+$('errbar').addEventListener('click', () => { $('errbar').className = ''; });
 if ('serviceWorker' in navigator){
   addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 }
