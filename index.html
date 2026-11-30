@@ -128,6 +128,7 @@
   .odo.live{color:var(--grn)}
 
   .val{font-size:.62rem;color:var(--txt)}
+  .out .eb{color:var(--red);font-weight:700}
   .out{font-size:0.55rem;color:var(--mut);line-height:1.7;
        background:#0a0c10;border:1px solid #21262d;border-radius:8px;padding:7px}
   .hide{display:none !important}
@@ -274,7 +275,7 @@ const WALK_UP   = 0.17;    // walk, seconds for 0 -> base MAX while held
 const WALK_DN   = 0.42;    // walk, seconds for base MAX -> 0 when released
 const TILT_FULL = 0.125;    // roll / pitch, seconds for 0 -> MAX (rate limit, held and released)
 const YAW_FULL  = 0.3;     // yaw slider, seconds for 0 -> MAX
-const APP_VER   = 'v47';
+const APP_VER   = 'v48';
 
 const VX_MAX = 400, VX_MIN = -400;   // mm/s (v46: 350 -> 400)
 const VZ_MAX = 400;                   // mm/s
@@ -294,6 +295,7 @@ const T = {vx:0, vz:0, vr:0, tr:0, tp:0, ty:0};   // ramp targets
 let boost = false;
 let dev = null, rxc = null, txc = null, connected = false;
 let odoVx = 0, odoVy = 0, odoT = -1e9, telBuf = '';   // leg odometry from the Pi (RL21 telemetry)
+let telErr = 0, telBat = -1, telT = -1e9;            // status line from the Pi (RL30): error code, battery % (-1 unknown)
 let txBusy = false, txPend = false, lastStr = '';
 let txLen = 0, txErr = 0, txErrMsg = '';
 const BLE_CHUNK = 20;      // max bytes per BLE write (ATT MTU 23 - 3)
@@ -351,7 +353,11 @@ function showErr(code, text){
   if (code && navigator.vibrate) navigator.vibrate([250, 120, 250]);
 }
 
-/* telemetry line <O,vx_mm,vy_mm*CS> (XOR checksum of the body, same as the command lines) */
+/* lines from the Pi through the ESP32 bridge (BLE notify), XOR checksum of the body like the command lines:
+   <T,err,bat,vx_mm,vz_mm*CS>  status, 5 Hz while the policy runs (RL30): err code (0 ok), bat % (-1 = not measured),
+                               leg odometry vx forward / vz left [mm/s]
+   <E,code,text*CS>            stop / error event with the reason text (RL28, RL29)
+   <O,vx_mm,vy_mm*CS>          older odometry line (RL21-RL29) */
 function onTel(ev){
   telBuf += new TextDecoder().decode(ev.target.value);
   let i;
@@ -365,13 +371,21 @@ function onTel(ev){
     for (const ch of body) c ^= ch.charCodeAt(0);
     if (c !== parseInt(line.slice(st + 1, st + 3), 16)) continue;
     const p = body.split(',');
-    if (p[0] === 'O' && p.length >= 3){
+    if (p[0] === 'T' && p.length >= 5){
+      const e = parseInt(p[1], 10) || 0, b = parseInt(p[2], 10);
+      const now = performance.now();
+      if (e && e !== telErr && now - errLastT > 3000) showErr(e, '');   // no E line seen: title only
+      telErr = e; telBat = isNaN(b) ? -1 : b; telT = now;
+      odoVx = parseInt(p[3], 10) / 1000; odoVy = parseInt(p[4], 10) / 1000;
+      odoT = now;
+    } else if (p[0] === 'O' && p.length >= 3){
       odoVx = parseInt(p[1], 10) / 1000; odoVy = parseInt(p[2], 10) / 1000;
       odoT = performance.now();
     } else if (p[0] === 'E' && p.length >= 2){
       const now = performance.now();              // the Pi sends each error line 3 times
-      if (body !== errLast || now - errLastT > 3000) showErr(parseInt(p[1], 10) || 0, p.slice(2).join(','));
-      errLast = body; errLastT = now;
+      const e = parseInt(p[1], 10) || 0;
+      if (body !== errLast || now - errLastT > 3000) showErr(e, p.slice(2).join(','));
+      errLast = body; errLastT = now; telErr = e;
     }
   }
   if (telBuf.length > 256) telBuf = '';
@@ -501,6 +515,12 @@ function paint(){
       : `틸트  roll ${S.tr}  pitch ${S.tp}  yaw ${S.ty}  h ${(S.h/10).toFixed(1)}mm`;
   if (connected)
     $('out').textContent += `   tx ${txLen}B` + (txErr ? `  err ${txErr} ${txErrMsg}` : '');
+  // status from the Pi at the end of the line (RL30): error code and battery %; -- = nothing received / not measured
+  const tl = connected && performance.now() - telT < 1500;
+  const sp = document.createElement('span');
+  sp.className = telErr ? 'eb' : '';
+  sp.textContent = `   err ${telErr ? 'E' + telErr : (tl ? '0' : '--')}  bat ${telBat >= 0 ? telBat + '%' : '--'}`;
+  $('out').append(sp);
   // measured speed (leg odometry on the Pi), shown while lines arrive
   const live = connected && performance.now() - odoT < 1500;
   $('v_odo').classList.toggle('live', live);
