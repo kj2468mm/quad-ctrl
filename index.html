@@ -259,7 +259,6 @@
       <button id="btn_h0" style="width:100%;padding:6px 0">0</button>
       <button id="btn_jump" class="hide"><i class="fill"></i><i class="cool"></i><span>점프</span></button>
       <div class="emo">
-        <button id="e_wave">손</button>
         <button id="e_bow">인사</button>
         <button id="e_sit">앉기</button>
       </div>
@@ -286,7 +285,7 @@ const TILT_SPEEDS = [
 ];
 let tspd = 1;
 try { const v = parseInt(localStorage.getItem('tilt_speed'), 10); if (v >= 0 && v < TILT_SPEEDS.length) tspd = v; } catch(e) {}
-const APP_VER   = 'v51';
+const APP_VER   = 'v52';
 
 const VX_MAX = 400, VX_MIN = -400;   // mm/s (v46: 350 -> 400)
 const VZ_MAX = 400;                   // mm/s
@@ -632,10 +631,11 @@ setInterval(jumpUi, 100);
    while it runs; sit stands up again when the toggle goes off (after at least 3.5 s). */
 const EMO_PULSE = 0.4;   // s
 let sitOn = false, emoTimer = 0;
-const eWave = $('e_wave'), eBow = $('e_bow'), eSit = $('e_sit');
+// v52: wave button removed (KJ 2026-12-04); the Pi still accepts a = 2
+const eBow = $('e_bow'), eSit = $('e_sit');
 function emoReady(){ return S.m === 0 && !jumpLock && !sitOn && S.a === 0; }
 function emoUi(){
-  eWave.disabled = eBow.disabled = !emoReady() && !eWave.classList.contains('go') && !eBow.classList.contains('go');
+  eBow.disabled = !emoReady() && !eBow.classList.contains('go');
   eSit.disabled = S.m !== 0 || (S.a !== 0 && S.a !== 4);
   eSit.classList.toggle('go', sitOn);
 }
@@ -651,7 +651,6 @@ function sitOff(){
   if (!sitOn) return;
   sitOn = false; if (S.a === 4) S.a = 0; emoUi();
 }
-eWave.onclick = () => emoPulse(2, eWave);
 eBow.onclick  = () => emoPulse(3, eBow);
 eSit.onclick  = () => {
   if (S.m !== 0) return;
