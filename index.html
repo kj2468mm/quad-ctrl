@@ -154,9 +154,14 @@
   #errbar.warn{background:var(--org)}
   #errbar small{display:block;font-weight:400;font-size:.68rem;opacity:.9;word-break:break-all}
   /* v54: robot stop (a = 8) and homing (a = 9) */
-  #btn_estop{background:var(--red);color:#fff;border-color:var(--red);font-weight:800;padding:10px 28px}
+  /* v55: both sit in the mode bar with the size of the other buttons; stop needs a double tap (first tap = .arm),
+     homing is disabled unless the robot is stopped */
+  #btn_estop{background:var(--red);color:#fff;border-color:var(--red);font-weight:800;touch-action:manipulation}
+  #btn_estop.arm{background:#fff;color:var(--red)}
   #btn_home{border-color:var(--org);color:var(--org);font-weight:700}
+  #btn_home:disabled{opacity:.35;border-color:var(--line);color:inherit}
   #btn_estop.go, #btn_home.go{filter:brightness(1.5)}
+  .bar.modes{flex-wrap:wrap;row-gap:6px}
   /* emotes (v44): wave / bow one-shot (a = 2 / 3 pulse), sit toggle (a = 4 while on) */
   .emo{display:flex;flex-direction:column;gap:4px;width:100%;margin-top:4px}
   .emo button{width:100%;padding:8px 0;font-weight:700;border-radius:8px;white-space:nowrap;
@@ -194,7 +199,7 @@
   <button class="pri" id="btn_conn">연결</button>
 </div>
 
-<div class="bar">
+<div class="bar modes">
   <div class="seg">
     <button id="m0" class="sel">보행</button>
     <button id="m1">틸트</button>
@@ -206,11 +211,7 @@
   <button id="btn_flip" style="display:none">⟲</button>
   <button id="btn_rec" class="rec" style="display:none">⏺</button>
   <button id="btn_stop">중립</button>
-</div>
-
-<div class="bar">
-  <button id="btn_home">호밍</button>
-  <div class="grow"></div>
+  <button id="btn_home" disabled>호밍</button>
   <button id="btn_estop">정지</button>
 </div>
 
@@ -295,7 +296,7 @@ const TILT_SPEEDS = [
 ];
 let tspd = 1;
 try { const v = parseInt(localStorage.getItem('tilt_speed'), 10); if (v >= 0 && v < TILT_SPEEDS.length) tspd = v; } catch(e) {}
-const APP_VER   = 'v54';
+const APP_VER   = 'v55';
 
 const VX_MAX = 400, VX_MIN = -400;   // mm/s (v46: 350 -> 400)
 const VZ_MAX = 400;                   // mm/s
@@ -383,7 +384,21 @@ function showErr(code, text){
                                leg odometry vx forward / vz left [mm/s], vbat battery voltage in 0.01 V (RL31, -1 unknown),
                                heat = hottest knee drive in % of the high level (RL33, -1 unknown)
    <E,code,text*CS>            stop / error event with the reason text (RL28, RL29)
-   <O,vx_mm,vy_mm*CS>          older odometry line (RL21-RL29) */
+   <O,vx_mm,vy_mm*CS>          older odometry line (RL21-RL29)
+   <P,phase*CS>                program phase twice a second (RL46): 0 start-up (check, homing, stand-up), 1 running,
+                               2 stopped (damping, waiting for the homing button) */
+let phase = -1, phaseT = -1e9;          // last phase line
+let stopEvT = -1e9;                     // older Pi code (no P line): time of the last stop event line
+/* Is the robot stopped (policy not running after a stop), so that homing makes sense? The Pi itself refuses homing in
+   any other state (E5); this only keeps the button disabled.
+   With phase lines: phase 2. Without (Pi older than RL46): a stop event line (E, code < 8, not about homing) was
+   seen and no status line has arrived for 1.5 s since (status lines only come while the policy runs). */
+function robotStopped(){
+  if (!connected) return false;
+  const now = performance.now();
+  if (now - phaseT < 2000) return phase === 2;
+  return stopEvT > 0 && now - stopEvT > 300 && now - telT > 1500 && telT <= stopEvT + 1000;
+}
 function onTel(ev){
   telBuf += new TextDecoder().decode(ev.target.value);
   let i;
@@ -409,12 +424,17 @@ function onTel(ev){
     } else if (p[0] === 'O' && p.length >= 3){
       odoVx = parseInt(p[1], 10) / 1000; odoVy = parseInt(p[2], 10) / 1000;
       odoT = performance.now();
+    } else if (p[0] === 'P' && p.length >= 2){
+      phase = parseInt(p[1], 10); phaseT = performance.now();
     } else if (p[0] === 'E' && p.length >= 2){
       const now = performance.now();              // the Pi sends each error line 3 times
       const e = parseInt(p[1], 10) || 0;
       if (body !== errLast || now - errLastT > 3000) showErr(e, p.slice(2).join(','));
       errLast = body; errLastT = now;
       if (e < 8) telErr = e;                       // 8 / 9 are warnings: the robot keeps running
+      const txt = p.slice(2).join(',');
+      if (/homing/i.test(txt)) stopEvT = -1e9;     // "homing: restarting" / "homing refused": not (or no longer) stopped
+      else if (e < 8) stopEvT = now;
     }
   }
   if (telBuf.length > 256) telBuf = '';
@@ -450,6 +470,7 @@ async function connect(){
 }
 function onDrop(){
   connected = false; rxc = null; txc = null; telBuf = '';
+  phaseT = -1e9; stopEvT = -1e9;
   $('dot').classList.remove('on');
   $('nm').textContent = 'disconnected';
   $('btn_conn').textContent = '연결';
@@ -599,7 +620,8 @@ $('btn_stop').onclick = () => { sitOff(); clearAll(); paint(); send(true); };
    stop   a = 8: damping mode, in every phase (walking, tilt, emote, homing, stand-up). The old zero-command
                  button is now "중립" (commands to zero, the robot keeps standing).
    homing a = 9: the Pi accepts it only after a stop and then restarts its program (start-up check, beep, homing);
-                 otherwise it answers "homing refused" (E5). The code is repeated every 100 ms while the pulse lasts
+                 otherwise it answers "homing refused" (E5). The button is disabled unless the robot is stopped
+                 (v55). The code is repeated every 100 ms while the pulse lasts
                  (the Pi wants one stop line, three homing lines in a row). */
 const CTL_STOP = 8, CTL_HOME = 9, CTL_PULSE = 0.8;
 let ctlTimer = null, ctlRep = null;
@@ -614,11 +636,30 @@ function ctlPulse(code, btn){
     btn.classList.remove('go'); paint(); send(true);
   }, CTL_PULSE * 1000);
 }
-$('btn_estop').onclick = () => ctlPulse(CTL_STOP, $('btn_estop'));
-$('btn_home').onclick = () => {
-  if (S.a === CTL_STOP) return;
-  if (confirm('호밍을 시작할까요?\n로봇 코드가 재시작됩니다. (정지 상태에서만 동작)')) ctlPulse(CTL_HOME, $('btn_home'));
+/* v55: stop only on a double tap (two taps within STOP_DBL_MS; the first one only arms the button), so a slip of
+   the finger does not drop the robot. Homing only while the robot is stopped (robotStopped()). */
+const STOP_DBL_MS = 500;
+let stopArmT = -1e9, stopArmTimer = null;
+$('btn_estop').onclick = () => {
+  const now = performance.now(), b = $('btn_estop');
+  clearTimeout(stopArmTimer);
+  if (now - stopArmT <= STOP_DBL_MS){
+    stopArmT = -1e9; b.classList.remove('arm');
+    ctlPulse(CTL_STOP, b);
+  } else {
+    stopArmT = now; b.classList.add('arm');
+    stopArmTimer = setTimeout(() => b.classList.remove('arm'), STOP_DBL_MS);
+  }
 };
+$('btn_estop').ondblclick = (ev) => ev.preventDefault();
+$('btn_home').onclick = () => {
+  if (S.a === CTL_STOP || !robotStopped()) return;
+  if (confirm('호밍을 시작할까요?\n로봇 코드가 재시작됩니다.')){
+    stopEvT = -1e9;                       // older Pi code: the robot leaves the stopped state now
+    ctlPulse(CTL_HOME, $('btn_home'));
+  }
+};
+setInterval(() => { $('btn_home').disabled = !robotStopped(); }, 200);
 $('btn_h0').onclick = () => { S.h = 0; $('s_h').value = 0; paint(); send(true); };
 
 /* ---------------- jump: hold 0.5 s, then a = 1 pulse and a 1.5 s lock ---------------- */
