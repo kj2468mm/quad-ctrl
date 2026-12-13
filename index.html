@@ -296,7 +296,7 @@ const TILT_SPEEDS = [
 ];
 let tspd = 1;
 try { const v = parseInt(localStorage.getItem('tilt_speed'), 10); if (v >= 0 && v < TILT_SPEEDS.length) tspd = v; } catch(e) {}
-const APP_VER   = 'v56';
+const APP_VER   = 'v57';
 
 const VX_MAX = 400, VX_MIN = -400;   // mm/s (v46: 350 -> 400)
 const VZ_MAX = 400;                   // mm/s
@@ -364,14 +364,18 @@ const TXC = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';   // notify: lines from the 
    0 normal stop / check ok, 1 battery low, 2 drive fault, 3 sensor data missing, 4 fall, 5 start refused,
    6 start-up actuator check failing (resent every 2 s), 7 error scan after homing failed,
    8 motor heat warning, 9 motor heat high: current high over about a minute, the load of walking / running (RL33,
-   all 12 motors since RL49); 10 stall load: a motor keeps pushing without moving (RL49).
-   8 / 9 / 10 are warnings only, the robot keeps doing what it does; err stays as it is */
+   all 12 motors since RL49); 10 stall load: a motor keeps pushing without moving (RL49);
+   11 position gap: a joint that stands still stays away from its target for a long time (RL50).
+   8 .. 11 are warnings only, the robot keeps doing what it does; err stays as it is */
 const ERR_NAME = {0:'OK / STOPPED', 1:'BATTERY LOW', 2:'DRIVE FAULT', 3:'SENSOR LOST', 4:'FALL', 5:'START REFUSED',
                   6:'ACTUATOR CHECK', 7:'SCAN FAILED', 8:'발열 경고 · 주행 부하', 9:'발열 높음 · 주행 부하',
-                  10:'정지 과부하 · 멈춘 채 힘 주는 중'};
-const ERR_HINT = {8:'속도를 줄이거나 쉬게 하세요', 9:'바로 멈추고 식히세요', 10:'자세를 바꾸거나 내려놓으세요'};
+                  10:'정지 과부하 · 멈춘 채 힘 주는 중', 11:'추종 오차 지속 · 목표를 못 따라감'};
+const ERR_HINT = {8:'속도를 줄이거나 쉬게 하세요', 9:'바로 멈추고 식히세요', 10:'자세를 바꾸거나 내려놓으세요',
+                  11:'자세를 바꾸고 그 관절을 확인하세요'};
 const JOINT_KO = {FL:'앞왼쪽', FR:'앞오른쪽', RL:'뒤왼쪽', RR:'뒤오른쪽', roll:'롤', hip:'허벅지', knee:'무릎'};
 function warnText(code, text){                    // "stall 0x018 FR_roll 5.6 A not moving (130%)" -> Korean line
+  const gp = /(FL|FR|RL|RR)_(roll|hip|knee)\s+([\d.]+)\s*deg for\s+(\d+)\s*s/.exec(text);   // code 11
+  if (gp) return `${JOINT_KO[gp[1]]} ${JOINT_KO[gp[2]]} ${gp[3]}° 벌어진 채 ${gp[4]}초  ·  ${ERR_HINT[11]}`;
   const mt = /(FL|FR|RL|RR)_(roll|hip|knee)\s+([\d.]+)\s*A/.exec(text);
   if (!mt) return text;
   return `${JOINT_KO[mt[1]]} ${JOINT_KO[mt[2]]} 모터 ${mt[3]} A` + (code === 10 ? ' (움직임 없음)' : ' (평균)')
@@ -386,10 +390,10 @@ function showErr(code, text){
   const sm = document.createElement('small');
   sm.textContent = (code >= 8 ? warnText(code, text) : text) + (code ? '   (tap to close)' : '');
   el.append(b, sm);
-  el.className = (code === 8 || code === 10) ? 'show warn' : (code ? 'show' : 'show info');
+  el.className = (code === 8 || code === 10 || code === 11) ? 'show warn' : (code ? 'show' : 'show info');
   clearTimeout(errTimer);                         // the Pi resends 8 / 9 / 10 every 10 s while the level holds
-  if (!code || code === 8 || code === 10)
-    errTimer = setTimeout(() => { el.className = ''; }, code === 10 ? 12000 : (code ? 6000 : 4000));
+  if (!code || code === 8 || code === 10 || code === 11)
+    errTimer = setTimeout(() => { el.className = ''; }, code >= 10 ? 12000 : (code ? 6000 : 4000));
   if (code && navigator.vibrate) navigator.vibrate([250, 120, 250]);
 }
 
