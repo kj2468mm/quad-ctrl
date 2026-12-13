@@ -296,7 +296,7 @@ const TILT_SPEEDS = [
 ];
 let tspd = 1;
 try { const v = parseInt(localStorage.getItem('tilt_speed'), 10); if (v >= 0 && v < TILT_SPEEDS.length) tspd = v; } catch(e) {}
-const APP_VER   = 'v55';
+const APP_VER   = 'v56';
 
 const VX_MAX = 400, VX_MIN = -400;   // mm/s (v46: 350 -> 400)
 const VZ_MAX = 400;                   // mm/s
@@ -319,7 +319,9 @@ let odoVx = 0, odoVy = 0, odoT = -1e9, telBuf = '';   // leg odometry from the P
 let telErr = 0, telBat = -1, telT = -1e9;            // status line from the Pi (RL30): error code, battery % (-1 unknown)
 let telV = -1;                                        // battery voltage [V] from the status line (RL31), -1 unknown
 const VBAT_WARN = 20.5;                               // V, battery text orange below this (Pi stops at VBAT_CUT 20.0)
-let telHeat = -1;                                     // hottest knee drive in % of the Pi's HEAT_I_HIGH^2 (RL33), -1 unknown
+let telHeat = -1;                                     // worst drive's heat estimate in % of its high level (RL33; all drives RL49), -1 unknown
+let telStall = -1;                                    // worst drive's stall estimate in % of its warning level (RL49), -1 unknown
+const STALL_WARN_PCT = 60;                            // shown orange from here, red at 100 (= warning 10)
 const HEAT_WARN_PCT = 59;                             // = (HEAT_I_WARN / HEAT_I_HIGH)^2 = (10 / 13)^2 on the Pi
 let txBusy = false, txPend = false, lastStr = '';
 let txLen = 0, txErr = 0, txErrMsg = '';
@@ -361,9 +363,20 @@ const TXC = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';   // notify: lines from the 
 /* stop / error lines from the Pi (RL28, RL29): <E,code,text*CS>
    0 normal stop / check ok, 1 battery low, 2 drive fault, 3 sensor data missing, 4 fall, 5 start refused,
    6 start-up actuator check failing (resent every 2 s), 7 error scan after homing failed,
-   8 knee heat warning, 9 knee heat high (RL33: warnings only, the robot keeps walking; err stays as it is) */
+   8 motor heat warning, 9 motor heat high: current high over about a minute, the load of walking / running (RL33,
+   all 12 motors since RL49); 10 stall load: a motor keeps pushing without moving (RL49).
+   8 / 9 / 10 are warnings only, the robot keeps doing what it does; err stays as it is */
 const ERR_NAME = {0:'OK / STOPPED', 1:'BATTERY LOW', 2:'DRIVE FAULT', 3:'SENSOR LOST', 4:'FALL', 5:'START REFUSED',
-                  6:'ACTUATOR CHECK', 7:'SCAN FAILED', 8:'HEAT WARNING', 9:'HEAT HIGH'};
+                  6:'ACTUATOR CHECK', 7:'SCAN FAILED', 8:'발열 경고 · 주행 부하', 9:'발열 높음 · 주행 부하',
+                  10:'정지 과부하 · 멈춘 채 힘 주는 중'};
+const ERR_HINT = {8:'속도를 줄이거나 쉬게 하세요', 9:'바로 멈추고 식히세요', 10:'자세를 바꾸거나 내려놓으세요'};
+const JOINT_KO = {FL:'앞왼쪽', FR:'앞오른쪽', RL:'뒤왼쪽', RR:'뒤오른쪽', roll:'롤', hip:'허벅지', knee:'무릎'};
+function warnText(code, text){                    // "stall 0x018 FR_roll 5.6 A not moving (130%)" -> Korean line
+  const mt = /(FL|FR|RL|RR)_(roll|hip|knee)\s+([\d.]+)\s*A/.exec(text);
+  if (!mt) return text;
+  return `${JOINT_KO[mt[1]]} ${JOINT_KO[mt[2]]} 모터 ${mt[3]} A` + (code === 10 ? ' (움직임 없음)' : ' (평균)')
+       + `  ·  ${ERR_HINT[code] || ''}`;
+}
 let errLast = '', errLastT = -1e9, errTimer = null;
 function showErr(code, text){
   const el = $('errbar');
@@ -371,11 +384,12 @@ function showErr(code, text){
   const b = document.createElement('div');
   b.textContent = code ? `E${code}  ${ERR_NAME[code] || 'ERROR'}` : ERR_NAME[0];
   const sm = document.createElement('small');
-  sm.textContent = text + (code ? '   (tap to close)' : '');
+  sm.textContent = (code >= 8 ? warnText(code, text) : text) + (code ? '   (tap to close)' : '');
   el.append(b, sm);
-  el.className = code === 8 ? 'show warn' : (code ? 'show' : 'show info');
-  clearTimeout(errTimer);
-  if (!code || code === 8) errTimer = setTimeout(() => { el.className = ''; }, code ? 6000 : 4000);
+  el.className = (code === 8 || code === 10) ? 'show warn' : (code ? 'show' : 'show info');
+  clearTimeout(errTimer);                         // the Pi resends 8 / 9 / 10 every 10 s while the level holds
+  if (!code || code === 8 || code === 10)
+    errTimer = setTimeout(() => { el.className = ''; }, code === 10 ? 12000 : (code ? 6000 : 4000));
   if (code && navigator.vibrate) navigator.vibrate([250, 120, 250]);
 }
 
@@ -421,6 +435,7 @@ function onTel(ev){
       odoT = now;
       if (p.length >= 6){ const cv = parseInt(p[5], 10); if (!isNaN(cv) && cv > 0) telV = cv / 100; }
       if (p.length >= 7){ const hp = parseInt(p[6], 10); telHeat = isNaN(hp) ? -1 : hp; }
+      if (p.length >= 8){ const sv = parseInt(p[7], 10); telStall = isNaN(sv) ? -1 : sv; } else telStall = -1;
     } else if (p[0] === 'O' && p.length >= 3){
       odoVx = parseInt(p[1], 10) / 1000; odoVy = parseInt(p[2], 10) / 1000;
       odoT = performance.now();
@@ -578,7 +593,10 @@ function paint(){
   const hpn = document.createElement('span');
   hpn.className = telHeat >= 100 ? 'hot' : (telHeat >= HEAT_WARN_PCT ? 'lowb' : '');
   hpn.textContent = `  heat ${telHeat >= 0 ? telHeat + '%' : '--'}`;
-  $('out').append(sp, bp, hpn);
+  const stn = document.createElement('span');     // stall % (RL49): current of a motor that is not moving
+  stn.className = telStall >= 100 ? 'hot' : (telStall >= STALL_WARN_PCT ? 'lowb' : '');
+  stn.textContent = telStall >= 0 ? `  stall ${telStall}%` : '';
+  $('out').append(sp, bp, hpn, stn);
   // measured speed (leg odometry on the Pi), shown while lines arrive
   const live = connected && performance.now() - odoT < 1500;
   $('v_odo').classList.toggle('live', live);
