@@ -296,7 +296,7 @@ const TILT_SPEEDS = [
 ];
 let tspd = 1;
 try { const v = parseInt(localStorage.getItem('tilt_speed'), 10); if (v >= 0 && v < TILT_SPEEDS.length) tspd = v; } catch(e) {}
-const APP_VER   = 'v57';
+const APP_VER   = 'v58';
 
 const VX_MAX = 400, VX_MIN = -400;   // mm/s (v46: 350 -> 400)
 const VZ_MAX = 400;                   // mm/s
@@ -362,18 +362,22 @@ const TXC = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';   // notify: lines from the 
 
 /* stop / error lines from the Pi (RL28, RL29): <E,code,text*CS>
    0 normal stop / check ok, 1 battery low, 2 drive fault, 3 sensor data missing, 4 fall, 5 start refused,
-   6 start-up actuator check failing (resent every 2 s), 7 error scan after homing failed,
+   6 start-up actuator check failing (resent every 2 s), 7 error scan after homing failed.
+   warnings (v58, Pi RL53): <W,code,text*CS>. The robot keeps doing what it does; err stays as it is.
    8 motor heat warning, 9 motor heat high: current high over about a minute, the load of walking / running (RL33,
    all 12 motors since RL49); 10 stall load: a motor keeps pushing without moving (RL49);
-   11 position gap: a joint that stands still stays away from its target for a long time (RL50).
-   8 .. 11 are warnings only, the robot keeps doing what it does; err stays as it is */
+   11 position gap: a joint that stands still stays away from its target for a long time (RL50);
+   12 homing refused: the robot is not stopped. Pi code up to RL52 sends these as E8 .. E11 and E5 "homing refused":
+   onTel turns them into W8 .. W12 */
 const ERR_NAME = {0:'OK / STOPPED', 1:'BATTERY LOW', 2:'DRIVE FAULT', 3:'SENSOR LOST', 4:'FALL', 5:'START REFUSED',
-                  6:'ACTUATOR CHECK', 7:'SCAN FAILED', 8:'발열 경고 · 주행 부하', 9:'발열 높음 · 주행 부하',
-                  10:'정지 과부하 · 멈춘 채 힘 주는 중', 11:'추종 오차 지속 · 목표를 못 따라감'};
+                  6:'ACTUATOR CHECK', 7:'SCAN FAILED'};
+const WARN_NAME = {8:'발열 경고 · 주행 부하', 9:'발열 높음 · 주행 부하', 10:'정지 과부하 · 멈춘 채 힘 주는 중',
+                   11:'추종 오차 지속 · 목표를 못 따라감', 12:'호밍 거부 · 로봇이 멈춘 상태가 아님'};
 const ERR_HINT = {8:'속도를 줄이거나 쉬게 하세요', 9:'바로 멈추고 식히세요', 10:'자세를 바꾸거나 내려놓으세요',
-                  11:'자세를 바꾸고 그 관절을 확인하세요'};
+                  11:'자세를 바꾸고 그 관절을 확인하세요', 12:'먼저 정지한 뒤 호밍을 누르세요'};
 const JOINT_KO = {FL:'앞왼쪽', FR:'앞오른쪽', RL:'뒤왼쪽', RR:'뒤오른쪽', roll:'롤', hip:'허벅지', knee:'무릎'};
 function warnText(code, text){                    // "stall 0x018 FR_roll 5.6 A not moving (130%)" -> Korean line
+  if (code === 12) return ERR_HINT[12];
   const gp = /(FL|FR|RL|RR)_(roll|hip|knee)\s+([\d.]+)\s*deg for\s+(\d+)\s*s/.exec(text);   // code 11
   if (gp) return `${JOINT_KO[gp[1]]} ${JOINT_KO[gp[2]]} ${gp[3]}° 벌어진 채 ${gp[4]}초  ·  ${ERR_HINT[11]}`;
   const mt = /(FL|FR|RL|RR)_(roll|hip|knee)\s+([\d.]+)\s*A/.exec(text);
@@ -382,18 +386,20 @@ function warnText(code, text){                    // "stall 0x018 FR_roll 5.6 A 
        + `  ·  ${ERR_HINT[code] || ''}`;
 }
 let errLast = '', errLastT = -1e9, errTimer = null;
-function showErr(code, text){
+function showErr(code, text, warn = false){         // warn: W line, the robot keeps going
   const el = $('errbar');
   el.textContent = '';
   const b = document.createElement('div');
-  b.textContent = code ? `E${code}  ${ERR_NAME[code] || 'ERROR'}` : ERR_NAME[0];
+  b.textContent = warn ? `W${code}  ${WARN_NAME[code] || 'WARNING'}`
+                : code ? `E${code}  ${ERR_NAME[code] || 'ERROR'}` : ERR_NAME[0];
   const sm = document.createElement('small');
-  sm.textContent = (code >= 8 ? warnText(code, text) : text) + (code ? '   (tap to close)' : '');
+  sm.textContent = (warn ? warnText(code, text) : text) + (code ? '   (tap to close)' : '');
   el.append(b, sm);
-  el.className = (code === 8 || code === 10 || code === 11) ? 'show warn' : (code ? 'show' : 'show info');
+  const org = warn && code !== 9;                 // W9 stays red and open: stop at once
+  el.className = org ? 'show warn' : (code ? 'show' : 'show info');
   clearTimeout(errTimer);                         // the Pi resends 8 / 9 / 10 every 10 s while the level holds
-  if (!code || code === 8 || code === 10 || code === 11)
-    errTimer = setTimeout(() => { el.className = ''; }, code >= 10 ? 12000 : (code ? 6000 : 4000));
+  if (!code || org)
+    errTimer = setTimeout(() => { el.className = ''; }, code === 10 || code === 11 ? 12000 : (code ? 6000 : 4000));
   if (code && navigator.vibrate) navigator.vibrate([250, 120, 250]);
 }
 
@@ -402,14 +408,15 @@ function showErr(code, text){
                                leg odometry vx forward / vz left [mm/s], vbat battery voltage in 0.01 V (RL31, -1 unknown),
                                heat = hottest knee drive in % of the high level (RL33, -1 unknown)
    <E,code,text*CS>            stop / error event with the reason text (RL28, RL29)
+   <W,code,text*CS>            warning, the robot keeps going (RL53)
    <O,vx_mm,vy_mm*CS>          older odometry line (RL21-RL29)
    <P,phase*CS>                program phase twice a second (RL46): 0 start-up (check, homing, stand-up), 1 running,
                                2 stopped (damping, waiting for the homing button) */
 let phase = -1, phaseT = -1e9;          // last phase line
 let stopEvT = -1e9;                     // older Pi code (no P line): time of the last stop event line
 /* Is the robot stopped (policy not running after a stop), so that homing makes sense? The Pi itself refuses homing in
-   any other state (E5); this only keeps the button disabled.
-   With phase lines: phase 2. Without (Pi older than RL46): a stop event line (E, code < 8, not about homing) was
+   any other state (W12); this only keeps the button disabled.
+   With phase lines: phase 2. Without (Pi older than RL46): a stop event line (E, not about homing) was
    seen and no status line has arrived for 1.5 s since (status lines only come while the policy runs). */
 function robotStopped(){
   if (!connected) return false;
@@ -445,15 +452,17 @@ function onTel(ev){
       odoT = performance.now();
     } else if (p[0] === 'P' && p.length >= 2){
       phase = parseInt(p[1], 10); phaseT = performance.now();
-    } else if (p[0] === 'E' && p.length >= 2){
+    } else if ((p[0] === 'E' || p[0] === 'W') && p.length >= 2){
       const now = performance.now();              // the Pi sends each error line 3 times
-      const e = parseInt(p[1], 10) || 0;
-      if (body !== errLast || now - errLastT > 3000) showErr(e, p.slice(2).join(','));
-      errLast = body; errLastT = now;
-      if (e < 8) telErr = e;                       // 8 / 9 are warnings: the robot keeps running
+      let e = parseInt(p[1], 10) || 0, warn = p[0] === 'W';
       const txt = p.slice(2).join(',');
+      if (!warn && e >= 8) warn = true;                                             // Pi up to RL52
+      if (!warn && e === 5 && /^homing refused/.test(txt)){ warn = true; e = 12; }  // Pi up to RL52
+      if (body !== errLast || now - errLastT > 3000) showErr(e, txt, warn);
+      errLast = body; errLastT = now;
+      if (!warn) telErr = e;                       // a warning leaves err alone: the robot keeps running
       if (/homing/i.test(txt)) stopEvT = -1e9;     // "homing: restarting" / "homing refused": not (or no longer) stopped
-      else if (e < 8) stopEvT = now;
+      else if (!warn) stopEvT = now;
     }
   }
   if (telBuf.length > 256) telBuf = '';
