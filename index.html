@@ -5,298 +5,145 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Quadruped Controller</title>
 <link rel="manifest" href="./manifest.json">
-<script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.js"></script>
-<meta name="theme-color" content="#060608">
+<script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.js" async></script>
+<meta name="theme-color" content="#000000">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;700&display=swap');
-  :root{
-    --bg:#060608; --card:#0d1117; --line:#161b22; --dim:#3d444d;
-    --txt:#c9d1d9; --mut:#6e7681;
-    --blue:#58a6ff; --grn:#3fb950; --org:#f0883e; --red:#f85149; --pur:#d2a8ff;
-  }
-  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;
-    -webkit-user-select:none;user-select:none;touch-action:none}
-  html,body{height:100%;overscroll-behavior:none}
-  body{background:var(--bg);color:var(--txt);
-       font-family:'JetBrains Mono',ui-monospace,monospace;
-       display:flex;flex-direction:column;
-       padding:calc(env(safe-area-inset-top) + 8px) 10px
-               calc(env(safe-area-inset-bottom) + 10px);gap:8px}
-
-  /* camera layer -- sits behind every control */
-  #cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;
-       z-index:-1;opacity:0;transition:opacity .2s;background:#000}
-  #cam.on{opacity:1}
-  body.cam .zone{background:#0d1117cc;backdrop-filter:blur(2px)}
-  body.cam .out{background:#0a0a0fcc}
-  body.cam .tpad{background:#0a0c10cc}
-  button.rec{border-color:var(--red);color:var(--red)}
-  button.rec.live{background:#f8514922;animation:blink 1s infinite}
-  @keyframes blink{50%{opacity:.45}}
-
-  .bar{display:flex;gap:8px;align-items:center}
-  .ver{font-size:0.55rem;color:var(--mut);opacity:.7}
-  .dot{width:9px;height:9px;border-radius:50%;background:var(--red);flex:none}
-  .dot.on{background:var(--grn)}
-  .bar .nm{font-size:0.6rem;color:var(--mut);flex:1;
-           overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-
-  button{font-family:inherit;color:var(--txt);background:var(--card);
-         border:1px solid var(--line);border-radius:9px;
-         font-size:0.64rem;padding:8px 11px;transition:background .06s}
-  button:active{background:#1b2028}
-  button.pri{border-color:#1f6feb;color:var(--blue)}
-  button.on{background:#f0883e22;border-color:var(--org);color:var(--org)}
-
-  .seg{display:flex;background:var(--card);border:1px solid var(--line);
-       border-radius:9px;overflow:hidden;flex:none}
-  .seg button{border:0;border-radius:0;background:transparent;
-              font-size:0.62rem;padding:8px 15px;color:var(--dim)}
-  .seg button.sel{background:#16202c;color:var(--blue)}
-
-  .stage{flex:1;display:flex;gap:9px;align-items:stretch;min-height:0}
-  .zone{background:var(--card);border:1px solid var(--line);border-radius:12px;
-        padding:10px;display:flex;flex-direction:column;gap:8px;
-        align-items:center;justify-content:center}
-  .zl{font-size:0.52rem;letter-spacing:.14em;color:var(--dim);text-transform:uppercase}
-  .left{flex:1;min-width:0}
-  .mid {flex:none;width:132px}
-  .rgt {flex:none;width:74px}
-  .hrow{display:flex;flex-direction:column;gap:8px;width:100%;align-items:center}
-
-  .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;
-       width:100%;max-width:210px;aspect-ratio:1}
-  .pad button{border-radius:12px;font-size:1.2rem;line-height:1;padding:0;
-              display:flex;align-items:center;justify-content:center}
-  .pad .mid0{background:#0a0c10;border:1px dashed var(--line);border-radius:12px;
-             color:var(--dim);font-size:.5rem;
-             display:flex;align-items:center;justify-content:center}
-  .pad button.hit{background:#1f6feb22;border-color:var(--blue);color:var(--blue)}
-
-  .tpad{position:relative;width:100%;max-width:210px;aspect-ratio:1;
-        background:#0a0c10;border:1px solid var(--line);border-radius:14px;
-        overflow:hidden}
-  .tpad .ax{position:absolute;background:var(--line)}
-  .tpad .axh{left:8%;right:8%;top:50%;height:1px}
-  .tpad .axv{top:8%;bottom:8%;left:50%;width:1px}
-  .tpad .knob{position:absolute;width:44px;height:44px;border-radius:50%;
-              background:#1f6feb33;border:2px solid var(--blue);
-              transform:translate(-50%,-50%);left:50%;top:50%}
-  .tpad .cap{position:absolute;font-size:.5rem;color:var(--dim)}
-  .cap.t{top:5px;left:50%;transform:translateX(-50%)}
-  .cap.b{bottom:5px;left:50%;transform:translateX(-50%)}
-  .cap.l{left:5px;top:50%;transform:translateY(-50%)}
-  .cap.r{right:5px;top:50%;transform:translateY(-50%)}
-
-  .turn{display:flex;gap:6px;width:100%}
-  .turn button{flex:1;height:64px;border-radius:12px;font-size:1.35rem;padding:0}
-  .turn button.hit{background:#f0883e22;border-color:var(--org);color:var(--org)}
-
-  .yw{width:100%;display:flex;flex-direction:column;gap:2px;align-items:center}
-  .yw .ends{display:flex;justify-content:space-between;width:100%;
-            font-size:.62rem;color:var(--dim)}
-
-  .vwrap{position:relative;flex:1;width:100%;min-height:150px;
-         display:flex;align-items:center;justify-content:center}
-  .vwrap input{position:absolute}
-  .arrow{font-size:.7rem;color:var(--dim)}
-
-  input[type=range]{-webkit-appearance:none;appearance:none;height:34px;
-                    background:transparent;width:100%}
-  input[type=range]::-webkit-slider-runnable-track{height:5px;border-radius:3px;
-                    background:#21262d}
-  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;
-                    margin-top:-11.5px;border-radius:50%;background:var(--blue);
-                    border:2px solid #0d1117}
-  input[type=range]::-moz-range-track{height:5px;border-radius:3px;background:#21262d}
-  input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;
-                    background:var(--blue);border:2px solid #0d1117}
-  #s_ty::-webkit-slider-thumb{background:var(--pur)}
-  #s_h::-webkit-slider-thumb{background:#79c0ff}
-  #s_vr::-webkit-slider-thumb{background:var(--org)}
-  /* turn / yaw: the whole middle panel is the touch area; the slider only displays the value */
-  .zone.mid{touch-action:none}
-  #s_vr,#s_ty{pointer-events:none}
-  .tpad .knob.wk{background:#1f6feb55;border-color:var(--blue)}
-  /* BOOST on: orange frame around the walk pad (1 px border + 2 px inset) */
-  .tpad.boost{border-color:var(--org);box-shadow:inset 0 0 0 2px var(--org)}
-  .odo{font-size:.6rem;color:var(--mut);white-space:nowrap}
-  .odo.live{color:var(--grn)}
-
-  .val{font-size:.62rem;color:var(--txt)}
-  .out .eb{color:var(--red);font-weight:700}
-  .out .lowb{color:var(--org);font-weight:700}
-  .out .hot{color:var(--red);font-weight:700}
-  .out{font-size:0.55rem;color:var(--mut);line-height:1.7;
-       background:#0a0c10;border:1px solid #21262d;border-radius:8px;padding:7px}
-  .hide{display:none !important}
-  .grow{flex:1}
-  #btn_jump{position:relative;overflow:hidden;width:100%;padding:10px 0;margin-top:4px;
-            font-weight:700;letter-spacing:.04em;white-space:nowrap;border-radius:8px;
-            border:1px solid #f0883e;color:#f0883e;background:transparent}
-  #btn_jump .fill{position:absolute;inset:0;background:#f0883e66;transform:scaleX(0);transform-origin:left}
-  #btn_jump.hold .fill{transform:scaleX(1);transition:transform .5s linear}
-  #btn_jump span{position:relative}
-  #btn_jump.go,#btn_jump.go:disabled{background:#f0883e;color:#0d1117;border-color:#f0883e;opacity:1}
-  #btn_jump:disabled{opacity:.35;border-color:var(--line);color:inherit}
-  #btn_jump .cool{position:absolute;inset:0;background:#58a6ff40;transform:scaleX(0);transform-origin:left}
-  #btn_jump.cooling:disabled{opacity:1;border-color:#58a6ff;color:#58a6ff}
-  /* stop / error banner from the Pi (v45): red for an error stop (tap to close), grey 4 s for a normal stop */
-  #errbar{position:fixed;left:10px;right:10px;top:calc(env(safe-area-inset-top) + 8px);z-index:60;display:none;
-          padding:10px 12px;border-radius:8px;background:var(--red);color:#fff;font-size:.85rem;font-weight:700;
-          line-height:1.35;box-shadow:0 4px 18px rgba(0,0,0,.5)}
-  #errbar.show{display:block}
-  #errbar.info{background:var(--dim)}
-  #errbar.warn{background:var(--org)}
-  #errbar small{display:block;font-weight:400;font-size:.68rem;opacity:.9;word-break:break-all}
-  /* v54: robot stop (a = 8) and homing (a = 9) */
-  /* v55: both sit in the mode bar with the size of the other buttons; stop needs a double tap (first tap = .arm),
-     homing is disabled unless the robot is stopped */
-  #btn_estop{background:var(--red);color:#fff;border-color:var(--red);font-weight:800;touch-action:manipulation}
-  #btn_estop.arm{background:#fff;color:var(--red)}
-  #btn_home{border-color:var(--org);color:var(--org);font-weight:700}
-  #btn_home:disabled{opacity:.35;border-color:var(--line);color:inherit}
-  #btn_estop.go, #btn_home.go{filter:brightness(1.5)}
-  .bar.modes{flex-wrap:wrap;row-gap:6px}
-  /* emotes (v44): wave / bow one-shot (a = 2 / 3 pulse), sit toggle (a = 4 while on) */
-  .emo{display:flex;flex-direction:column;gap:4px;width:100%;margin-top:4px}
-  .emo button{width:100%;padding:8px 0;font-weight:700;border-radius:8px;white-space:nowrap;
-              border:1px solid #a371f7;color:#a371f7;background:transparent}
-  .emo button.go{background:#a371f7;color:#0d1117}
-  .emo button:disabled{opacity:.35;border-color:var(--line);color:inherit}
-  body.locked .seg, body.locked #btn_boost, body.locked .pad, body.locked .turn,
-  body.locked .tpad, body.locked .yw, body.locked .vwrap, body.locked #btn_h0{pointer-events:none;opacity:.35}
-  @media (orientation:landscape){
-    .hrow{flex-wrap:wrap}
-    #btn_jump{flex:1 0 100%;margin-top:0}
-    .emo{flex:1 0 100%;margin-top:0}
-    .emo button{padding:6px 0}
-    .mid.wide{width:200px}               /* yaw slider ~1.6x */
-    .zone{min-height:0;padding:8px}
-    .vwrap{min-height:40px}
-    .rgt .arrow{display:none}
-    .rgt{width:96px}
-    .hrow{flex-direction:row;gap:6px}
-    .hrow button{flex:1}
-    .left .pad{flex:1 1 0;min-height:0;height:auto;width:auto;max-width:100%;
-               max-height:210px}       /* fit pad inside zone */
-  }
+:root{color-scheme:dark;--ground:#000;--surface:#111112;--raised:#1c1c1e;--ink:#fff;--muted:#9e9ea3;--faint:#3a3a3d;--border:#6b6b70;--red:#D8382A;--cyan:#2ECFCF;--on-cyan:#0d0d0e;--orange:#ff5000}
+*{box-sizing:border-box;touch-action:none;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--ground)}
+body{position:fixed;inset:0;color:var(--ink);font:600 16px/24px 'IBM Plex Sans KR','Noto Sans KR','Malgun Gothic',sans-serif;word-break:keep-all;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#safe{position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+/* fixed 915 x 412 drawing, scaled to the phone; turned a quarter when the phone is upright */
+#stage{position:absolute;left:50%;top:50%;width:915px;height:412px;margin:-206px 0 0 -457.5px;background:var(--ground)}
+#stage>*,#cam>*{position:absolute}
+button{margin:0;padding:0;border:0;border-radius:0;background:var(--raised);color:var(--ink);font:inherit;font-weight:700;cursor:pointer}
+button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+svg{position:absolute;pointer-events:none;overflow:visible}
+.tech{font-family:'Chakra Petch','IBM Plex Sans KR',sans-serif}
+.grab{background:none;color:var(--muted);font-weight:600;cursor:grab}
+.grab i{position:absolute;background:var(--faint)}
+.cut{clip-path:polygon(24px 0,100% 0,100% calc(100% - 24px),calc(100% - 24px) 100%,0 100%,0 24px)}
+#link{left:24px;top:12px;height:44px;display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700}
+#dot{width:10px;height:10px}
+#modes{left:357px;top:12px;width:200px;height:44px;display:grid;grid-template-columns:1fr 1fr}
+#stop{right:24px;top:12px;width:180px;height:44px;font-size:18px;clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px)}
+#stop.go{filter:brightness(1.4)}
+#pad{left:24px;top:72px;width:180px;height:264px}
+#left{left:24px;top:352px;width:180px;height:44px}
+#cam{left:220px;top:72px;width:475px;height:324px;overflow:hidden;background:var(--surface)}
+#video{left:0;top:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+/* upright phone: the drawing is turned, the camera picture must not be (it is fixed to the phone like a window) */
+#video.turned{left:75.5px;top:-75.5px;width:324px;height:475px;transform:rotate(-90deg)}
+#rec{right:12px;top:12px;height:44px;min-width:44px;padding:0 14px;display:flex;align-items:center;gap:8px;background:var(--raised);color:var(--ink);font:600 15px 'IBM Plex Mono',monospace}
+#recDot{width:18px;height:18px;background:var(--red)}
+#feed{left:24px;right:24px;top:138px;text-align:center;white-space:pre-line}
+#note{right:12px;bottom:30px;max-width:260px;font-size:14px;line-height:20px;text-align:right;text-shadow:0 0 4px #000,0 0 10px #000}
+#big{left:20px;bottom:14px;font-size:44px;line-height:44px;font-weight:700;letter-spacing:-.02em;text-shadow:0 0 3px #000,0 1px 12px #000}
+#unit{font-size:16px;letter-spacing:0;margin-left:6px}
+#bar{left:220px;top:72px;width:475px;height:64px;padding:0 12px 0 24px;display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--raised);clip-path:polygon(24px 0,100% 0,100% 100%,0 100%,0 24px)}
+#bar>span{min-width:0}
+#barHint{display:block;font-size:14px;line-height:20px;font-weight:600;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#home,#fix{height:44px;padding:0 20px;background:var(--ink);color:var(--ground);flex:none}
+#home:disabled,#fix:disabled{background:var(--raised);color:var(--border)}
+#menu{left:220px;top:72px;width:475px;height:324px;padding:24px;display:flex;flex-direction:column;gap:8px;background:var(--surface)}
+#items{flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:1fr;gap:8px}
+#items button{padding:12px 14px;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;text-align:left;font-size:18px}
+#items button:disabled{color:var(--border)}
+#items small{font-size:14px;line-height:20px;font-weight:600;color:var(--muted)}
+#stats{display:flex;justify-content:space-between;padding:8px 20px 0 0;font-size:14px;line-height:20px;color:var(--muted)}
+#hgt{left:803px;top:72px;width:88px;height:172px}
+#hgt i{left:42px;top:12px;width:4px;height:148px}
+#zero{left:711px;top:136px;width:84px;height:44px}
+#rot{left:711px;width:180px}
+#rot i{left:0;top:50%;width:180px;height:4px;margin-top:-2px}
+#rotName{position:absolute;left:0;right:0;text-align:center;font-size:14px;line-height:20px}
+#menuBtn{left:711px;top:352px;width:180px;height:44px}
+#err{left:220px;top:72px;width:475px;height:324px;background:var(--surface)}
+#err>*,#warn>*{position:absolute}
+#errCode{left:24px;top:24px;font-size:96px;line-height:80px;font-weight:700;letter-spacing:-.03em;color:var(--red)}
+#errCode.word{font-size:56px;letter-spacing:0}
+#errName{left:24px;top:108px;font-size:28px;line-height:36px;font-weight:700}
+#errWhat{left:24px;top:148px;width:427px;max-height:72px;overflow:hidden;overflow-wrap:anywhere}
+#errList{left:24px;top:146px;width:427px;height:92px;display:flex;flex-direction:column;background:none;text-align:left;font-weight:600}
+#errList span,#errList small{display:block;height:24px;white-space:nowrap}
+#errList code{margin-left:12px;font:500 14px/24px 'IBM Plex Mono',monospace;color:var(--muted)}
+#errList small{height:20px;font-size:14px;line-height:20px;color:var(--muted)}
+#errDo{white-space:pre-line;left:24px;bottom:24px;width:270px;min-height:44px;display:flex;align-items:center;color:var(--muted)}
+#fix{right:24px;bottom:24px}
+#warn{left:220px;top:72px;width:475px;height:64px;z-index:2;text-align:left;clip-path:polygon(24px 0,100% 0,100% 100%,0 100%,0 24px)}
+#warnCode{left:24px;top:16px;font-size:28px;line-height:32px;font-weight:700}
+#warnName{left:88px;top:9px}
+#warnWhat{left:88px;top:33px;font-size:14px;line-height:20px;font-weight:600}
+#warn em{right:20px;top:20px;font-style:normal;font-size:14px}
 </style>
 </head>
 <body>
-<div id="errbar"></div>
+<div id="safe"></div>
+<div id="stage">
+<div id="link" class="tech"><span id="dot"></span><span id="status"></span></div>
+<div id="modes"><button type="button" id="walk" data-act="walk">보행</button><button type="button" id="tilt" data-act="tilt">틸트</button></div>
+<button type="button" id="stop" data-act="stop">정지</button>
 
-<video id="cam" playsinline muted autoplay></video>
+<div id="pad" class="grab" data-grab="pad">
+<svg width="180" height="156" viewBox="0 0 180 156" style="left:0;top:54px"><path id="padBase" d="M45 0H135L180 78L135 156H45L0 78Z"/><path id="padEdge" d="M45.9 1.5H134.1L178.3 78L134.1 154.5H45.9L1.7 78Z" fill="none" stroke="#ff5000" stroke-width="3"/></svg>
+<svg id="padKnob" width="80" height="70" viewBox="0 0 80 70" style="left:50px;top:97px"><path class="knob" d="M20 0H60L80 35L60 70H20L0 35Z"/><path id="padDots" fill="#0d0d0e"/></svg>
+</div>
+<button type="button" id="left" data-act="left"></button>
 
-<div class="bar">
-  <div class="dot" id="dot"></div>
-  <div class="nm" id="nm">disconnected</div>
-  <div class="ver" id="ver"></div>
-  <button class="pri" id="btn_conn">연결</button>
+<div id="cam" class="cut">
+<video id="video" playsinline muted autoplay hidden></video>
+<button type="button" id="rec" data-act="rec" aria-label="녹화"><span id="recTime"></span><span id="recDot"></span></button>
+<div id="feed"></div>
+<div id="note"></div>
+<div id="big" class="tech"><span id="num"></span><span id="unit"></span></div>
 </div>
 
-<div class="bar modes">
-  <div class="seg">
-    <button id="m0" class="sel">보행</button>
-    <button id="m1">틸트</button>
-  </div>
-  <button id="btn_boost">BOOST</button>
-  <button id="btn_tspd">틸트 보통</button>
-  <div class="grow"></div>
-  <button id="btn_cam">📷</button>
-  <button id="btn_flip" style="display:none">⟲</button>
-  <button id="btn_rec" class="rec" style="display:none">⏺</button>
-  <button id="btn_stop">중립</button>
-  <button id="btn_home" disabled>호밍</button>
-  <button id="btn_estop">정지</button>
+<div id="bar"><span><span id="barText"></span><small id="barHint"></small></span><button type="button" id="home" data-act="main"></button></div>
+
+<button type="button" id="warn" data-act="shut"><span id="warnCode" class="tech"></span><span id="warnName"></span><span id="warnWhat"></span><em>닫기</em></button>
+
+<div id="err" class="cut" role="alert"><span id="errCode" class="tech"></span><span id="errName"></span><span id="errWhat"></span><button type="button" id="errList" data-act="more"></button>
+<svg id="map" aria-hidden="true" width="168" height="112" viewBox="0 0 168 112" style="right:24px;top:24px"><path d="M60 22L72 8H96L108 22V104H60Z" fill="none" stroke="#6b6b70" stroke-width="2"/><path id="mapAll" fill="#3a3a3d"/><path id="mapBad" fill="#D8382A"/></svg>
+<span id="errDo"></span><button type="button" id="fix" data-act="main"></button></div>
+
+<div id="menu" class="cut"><div id="items"></div><div id="stats"><span id="heat"></span><span id="stall"></span><span id="volt"></span><span id="ver"></span></div></div>
+
+<div id="hgt" class="grab" data-grab="hgt"><i></i>
+<svg id="hKnob" width="72" height="40" viewBox="0 0 72 40" style="left:8px;top:66px"><path class="knob" d="M10 0H62L72 10V30L62 40H10L0 30V10Z"/><path id="hLines" fill="#0d0d0e"/></svg>
 </div>
-
-<div class="stage">
-
-  <div class="zone left">
-    <div class="zl" id="zl_left">방향  x / z</div>
-
-    <div class="tpad" id="pan0">
-      <div class="ax axh"></div>
-      <div class="ax axv"></div>
-      <div class="cap t">x +</div>
-      <div class="cap b">x −</div>
-      <div class="cap l">z +</div>
-      <div class="cap r">z −</div>
-      <div class="knob wk" id="wknob"></div>
-    </div>
-
-    <div class="tpad hide" id="pan1">
-      <div class="ax axh"></div>
-      <div class="ax axv"></div>
-      <div class="cap t">pitch +</div>
-      <div class="cap b">pitch −</div>
-      <div class="cap l">roll +</div>
-      <div class="cap r">roll −</div>
-      <div class="knob" id="knob"></div>
-    </div>
-    <div class="odo" id="v_odo">speed --</div>
-  </div>
-
-  <div class="zone mid wide">
-    <div class="zl" id="zl_mid">회전  r</div>
-
-    <div class="yw" id="rot0">
-      <input type="range" id="s_vr" min="-92" max="92" step="1" value="0">
-      <div class="ends"><span>↺</span><span>↻</span></div>
-    </div>
-
-    <div class="yw hide" id="rot1">
-      <input type="range" id="s_ty" min="-21" max="21" step="1" value="0">
-      <div class="ends"><span>↺</span><span>↻</span></div>
-    </div>
-
-    <div class="val" id="v_mid">0</div>
-  </div>
-
-  <div class="zone rgt">
-    <div class="zl hctl">높이</div>
-    <div class="arrow hctl">▲</div>
-    <div class="vwrap hctl" id="vwrap">
-      <input type="range" id="s_h" min="-300" max="300" step="5" value="0">
-    </div>
-    <div class="arrow hctl">▼</div>
-    <div class="hrow">
-      <div class="val hctl" id="v_h">0.0</div>
-      <button id="btn_h0" class="hctl" style="width:100%;padding:6px 0">0</button>
-      <button id="btn_jump" class="hide"><i class="fill"></i><i class="cool"></i><span>점프</span></button>
-      <div class="emo">
-        <button id="e_bow">인사</button>
-        <button id="e_sit">앉기</button>
-      </div>
-    </div>
-  </div>
-
+<button type="button" id="zero" data-act="zero">높이 0</button>
+<div id="rot" class="grab" data-grab="rot"><i></i>
+<svg id="rotKnob" width="60" height="64" viewBox="0 0 60 64" style="left:60px;top:50%;margin-top:-32px"><path class="knob" d="M14 0H46L60 14V50L46 64H14L0 50V14Z"/><path id="rotLines" fill="#0d0d0e"/></svg>
+<span id="rotName"></span>
 </div>
-
-<div class="out" id="out">—</div>
+<button type="button" id="menuBtn" data-act="menu"></button>
+</div>
 
 <script>
 /* ==================== config ====================
-   mirrors controller_win2.py                      */
+   v61: new screen (KJ's design page of 2026-12-20), command values, link and stop rules as in v60 */
+const APP_VER   = 'v61';
 const TX_HZ     = 30.0;
 
 const WALK_UP   = 0.17;    // walk, seconds for 0 -> base MAX while held
 const WALK_DN   = 0.42;    // walk, seconds for base MAX -> 0 when released
-// tilt speed (v51): seconds for 0 -> MAX, roll / pitch (r) and yaw (y), held and released; button cycles, kept
+// tilt speed (v51): seconds for 0 -> MAX, roll / pitch (r) and yaw (y), held and released; menu item, kept
 // in localStorage. The Pi (RL33) slews no faster than 0.125 / 0.3 s, so the controller sets the speed.
 const TILT_SPEEDS = [
   {n:'빠름', r:0.125, y:0.3},
   {n:'보통', r:0.3,   y:0.5},
   {n:'느림', r:0.5,   y:0.8},
 ];
+function stored(key){ try { return localStorage.getItem(key); } catch(e) { return null; } }
+function store(key, v){ try { localStorage.setItem(key, String(v)); } catch(e) {} }
 let tspd = 1;
-try { const v = parseInt(localStorage.getItem('tilt_speed'), 10); if (v >= 0 && v < TILT_SPEEDS.length) tspd = v; } catch(e) {}
-const APP_VER   = 'v59';
+{ const v = parseInt(stored('tilt_speed'), 10); if (v >= 0 && v < TILT_SPEEDS.length) tspd = v; }
 
 const VX_MAX = 400, VX_MIN = -400;   // mm/s (v46: 350 -> 400)
 const VZ_MAX = 400;                   // mm/s
@@ -312,19 +159,21 @@ const DEAD   = 0.08;       // walk pad / turn slider dead zone (fraction of full
 
 const S = {m:0, vx:0, vz:0, vr:0, tr:0, tp:0, ty:0, a:0, h:0};
 const T = {vx:0, vz:0, vr:0, tr:0, tp:0, ty:0};   // ramp targets
+const J = {a:0, b:0, r:0};                        // fingers, -1 .. 1: a up, b left, r left
 
 let boost = false;
 let dev = null, rxc = null, txc = null, connected = false;
+let linking = false, linkMsg = '', lost = false;     // lost: the link broke while the policy was running
 let odoVx = 0, odoVy = 0, odoT = -1e9, telBuf = '';   // leg odometry from the Pi (RL21 telemetry)
 let telErr = 0, telBat = -1, telT = -1e9;            // status line from the Pi (RL30): error code, battery % (-1 unknown)
 let telV = -1;                                        // battery voltage [V] from the status line (RL31), -1 unknown
 const VBAT_WARN = 20.5;                               // V, battery text orange below this (Pi stops at VBAT_CUT 20.0)
 let telHeat = -1;                                     // worst drive's heat estimate in % of its high level (RL33; all drives RL49), -1 unknown
 let telStall = -1;                                    // worst drive's stall estimate in % of its warning level (RL49), -1 unknown
-const STALL_WARN_PCT = 60;                            // shown orange from here, red at 100 (= warning 10)
+const STALL_WARN_PCT = 60;                            // shown orange from here, red at 100 (= warning W3)
 const HEAT_WARN_PCT = 59;                             // = (HEAT_I_WARN / HEAT_I_HIGH)^2 = (10 / 13)^2 on the Pi
 let txBusy = false, txPend = false, lastStr = '';
-let txLen = 0, txErr = 0, txErrMsg = '';
+let txErr = 0;
 const BLE_CHUNK = 20;      // max bytes per BLE write (ATT MTU 23 - 3)
 const $ = id => document.getElementById(id);
 
@@ -345,15 +194,25 @@ function approach(cur, tgt, up, down){
   if (cur > tgt) return Math.max(tgt, cur - up);
   return cur;
 }
+function dz(v){ return Math.abs(v) < DEAD ? 0 : (v - Math.sign(v) * DEAD) / (1 - DEAD); }
 
-/* ---------------- vertical slider sizing ---------------- */
-function sizeV(){
-  const h = $('vwrap').clientHeight;
-  const el = $('s_h');
-  el.style.width = h + 'px';
-  el.style.transform = 'rotate(-90deg)';
+/* ---------------- fit to the phone ---------------- */
+const stage = $('stage');
+let view = {k:1, turned:false, cx:0, cy:0};
+function fit(){
+  const p = getComputedStyle($('safe')), px = s => parseFloat(s) || 0;      // notch / rounded corners
+  const l = px(p.paddingLeft), t = px(p.paddingTop);
+  const w = innerWidth - l - px(p.paddingRight), h = innerHeight - t - px(p.paddingBottom), turned = h > w;
+  view = {turned, k: turned ? Math.min(h / 915, w / 412) : Math.min(w / 915, h / 412), cx: l + w/2, cy: t + h/2};
+  $('video').classList.toggle('turned', turned);
+  stage.style.left = view.cx + 'px'; stage.style.top = view.cy + 'px';
+  stage.style.transform = (turned ? 'rotate(90deg) ' : '') + 'scale(' + view.k + ')';
 }
-window.addEventListener('resize', sizeV);
+// finger position in drawing coordinates, whichever way the drawing is turned
+function at(e){
+  const dx = (e.clientX - view.cx) / view.k, dy = (e.clientY - view.cy) / view.k;
+  return view.turned ? {x: 457.5 + dy, y: 206 - dx} : {x: 457.5 + dx, y: 206 + dy};
+}
 
 /* ---------------- BLE ---------------- */
 const SVC = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
@@ -361,72 +220,169 @@ const RXC = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
 const TXC = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';   // notify: lines from the Pi through the bridge
 
 /* stop / error lines from the Pi (RL28, RL29): <E,code,text*CS>
-   0 normal stop / check ok, 1 battery low, 2 drive fault, 3 sensor data missing, 4 fall, 5 start refused,
-   6 start-up actuator check failing (resent every 2 s), 7 error scan after homing failed.
+   0 normal stop / check ok, 1 battery low, 2 drive fault, 3 sensor data missing, 4 fall, 5 start refused: body
+   not upright, 6 start refused: no IMU / encoder frames, 7 start-up actuator check failing (resent every 2 s),
+   8 error scan after homing failed. This is the numbering of Pi RL54; up to RL53: 5 = both refusals, 6 = check,
+   7 = scan. errCode() turns the old numbers into the new ones.
    warnings (v59, Pi RL53): <W,code,text*CS>. The robot keeps doing what it does; err stays as it is.
    1 motor heat warning, 2 motor heat high: current high over about a minute, the load of walking / running (RL33,
    all 12 motors since RL49); 3 stall load: a motor keeps pushing without moving (RL49);
    4 position gap: a joint that stands still stays away from its target for a long time (RL50);
    5 homing refused: the robot is not stopped. Pi code up to RL52 sends these as E8 .. E11 and E5 "homing refused":
    onTel turns them into W1 .. W5 */
-const ERR_NAME = {0:'OK / STOPPED', 1:'BATTERY LOW', 2:'DRIVE FAULT', 3:'SENSOR LOST', 4:'FALL', 5:'START REFUSED',
-                  6:'ACTUATOR CHECK', 7:'SCAN FAILED'};
-const WARN_NAME = {1:'발열 경고 · 주행 부하', 2:'발열 높음 · 주행 부하', 3:'정지 과부하 · 멈춘 채 힘 주는 중',
-                   4:'추종 오차 지속 · 목표를 못 따라감', 5:'호밍 거부 · 로봇이 멈춘 상태가 아님'};
-const WARN_HINT = {1:'속도를 줄이거나 쉬게 하세요', 2:'바로 멈추고 식히세요', 3:'자세를 바꾸거나 내려놓으세요',
-                  4:'자세를 바꾸고 그 관절을 확인하세요', 5:'먼저 정지한 뒤 호밍을 누르세요'};
-const JOINT_KO = {FL:'앞왼쪽', FR:'앞오른쪽', RL:'뒤왼쪽', RR:'뒤오른쪽', roll:'롤', hip:'허벅지', knee:'무릎'};
-function warnText(code, text){                    // "stall 0x018 FR_roll 5.6 A not moving (130%)" -> Korean line
-  if (code === 5) return WARN_HINT[5];
-  const gp = /(FL|FR|RL|RR)_(roll|hip|knee)\s+([\d.]+)\s*deg for\s+(\d+)\s*s/.exec(text);   // code 4
-  if (gp) return `${JOINT_KO[gp[1]]} ${JOINT_KO[gp[2]]} ${gp[3]}° 벌어진 채 ${gp[4]}초  ·  ${WARN_HINT[4]}`;
-  const mt = /(FL|FR|RL|RR)_(roll|hip|knee)\s+([\d.]+)\s*A/.exec(text);
-  if (!mt) return text;
-  return `${JOINT_KO[mt[1]]} ${JOINT_KO[mt[2]]} 모터 ${mt[3]} A` + (code === 3 ? ' (움직임 없음)' : ' (평균)')
-       + `  ·  ${WARN_HINT[code] || ''}`;
-}
-let errLast = '', errLastT = -1e9, errTimer = null;
-function showErr(code, text, warn = false){         // warn: W line, the robot keeps going
-  const el = $('errbar');
-  el.textContent = '';
-  const b = document.createElement('div');
-  b.textContent = warn ? `W${code}  ${WARN_NAME[code] || 'WARNING'}`
-                : code ? `E${code}  ${ERR_NAME[code] || 'ERROR'}` : ERR_NAME[0];
-  const sm = document.createElement('small');
-  sm.textContent = (warn ? warnText(code, text) : text) + (code ? '   (tap to close)' : '');
-  el.append(b, sm);
-  const org = warn && code !== 2;                 // W2 stays red and open: stop at once
-  el.className = org ? 'show warn' : (code ? 'show' : 'show info');
-  clearTimeout(errTimer);                         // the Pi resends W1 .. W4 every 10 s while the level holds
-  if (!code || org)
-    errTimer = setTimeout(() => { el.className = ''; }, warn && (code === 3 || code === 4) ? 12000 : (code ? 6000 : 4000));
-  if (code && navigator.vibrate) navigator.vibrate([250, 120, 250]);
-}
-
 /* lines from the Pi through the ESP32 bridge (BLE notify), XOR checksum of the body like the command lines:
-   <T,err,bat,vx_mm,vz_mm,vbat,heat*CS>  status, 5 Hz while the policy runs (RL30): err code (0 ok), bat % (-1 = not measured),
-                               leg odometry vx forward / vz left [mm/s], vbat battery voltage in 0.01 V (RL31, -1 unknown),
-                               heat = hottest knee drive in % of the high level (RL33, -1 unknown)
+   <T,err,bat,vx_mm,vz_mm,vbat,heat,stall*CS>  status, 5 Hz while the policy runs (RL30): err code (0 ok), bat % (-1 = not
+                               measured), leg odometry vx forward / vz left [mm/s], vbat battery voltage in 0.01 V (RL31,
+                               -1 unknown), heat / stall = worst drive in % of its level (RL33 / RL49, -1 unknown)
    <E,code,text*CS>            stop / error event with the reason text (RL28, RL29)
    <W,code,text*CS>            warning, the robot keeps going (RL53)
    <O,vx_mm,vy_mm*CS>          older odometry line (RL21-RL29)
-   <P,phase*CS>                program phase twice a second (RL46): 0 start-up (check, homing, stand-up), 1 running,
-                               2 stopped (damping, waiting for the homing button) */
+   <P,phase,nums*CS>           program phase twice a second (RL46): 0 start-up (homing, stand-up), 1 running,
+                               2 stopped (damping, waiting for the homing button), 3 ready (RL54: start refused for
+                               the tilt; the legs hold the robot, the start button or the stop leaves it);
+                               nums = 2: error numbers of RL54, missing = the numbers up to RL53.
+                               NOT sent during the start-up check (E7): the Pi starts the phase lines and its reading of
+                               controller lines only after that check
+   E2 / E3 / E6 / E7 / E8 since RL54: one line per failing part, "k/N 0x013 no answer", "k/N roll 0x019 err axis 0x40 motor 0x8",
+   "k/N imu no data acc" (in front: "scan " E8, "drive fault " E2, "sensor data missing " E3, "refused: ..." a refused
+   start), E7 / E8 again every round, the others three rounds */
+/* Error line -> [code, warning] in today's numbers. The text says what it is, so old and new Pi code can not be mixed up
+   (E6 = check up to RL53, no data since RL54; E8 = heat warning up to RL52, scan since RL54). */
+function errCode(raw, txt){
+  if (/^homing refused/.test(txt)) return [5, true];
+  if (/^refused: no frames/.test(txt)) return [6, false];
+  if (/^scan /.test(txt)) return [8, false];
+  if (raw >= 8) return [raw - 7, true];          // Pi up to RL52: E8 .. E11 = W1 .. W4
+  return [raw >= 6 ? 7 : raw, false];            // up to RL53: 6 (7 without "scan" was never sent)
+}
+/* err field of a status line: no text there. The same number as in the last error line means the same error; else the
+   numbering of the phase line decides. */
+let lastRaw = -1, lastCode = 0, newNums = false;
+function statusCode(raw){
+  if (raw < 5) return raw;
+  if (raw === lastRaw) return lastCode;
+  if (newNums) return raw;
+  return raw >= 8 ? 0 : raw === 5 ? 5 : raw + 1;
+}
 let phase = -1, phaseT = -1e9;          // last phase line
 let stopEvT = -1e9;                     // older Pi code (no P line): time of the last stop event line
+let checkT = -1e9;                      // last E7 line
+let homeT = -1e9;                       // homing code sent
+const since = t => performance.now() - t;
+const phaseIs = n => connected && phase === n && since(phaseT) < 2000;
+
+/* Controls are on only while the walking policy runs (KJ): fresh "running" phase lines and no stop error. */
+const running = () => phaseIs(1) && !telErr;
+const live = () => running() && !sitOn && !jumpLock;
+
 /* Is the robot stopped (policy not running after a stop), so that homing makes sense? The Pi itself refuses homing in
-   any other state (W5); this only keeps the button disabled.
+   any other state (W5); this only keeps the button away.
    With phase lines: phase 2. Without (Pi older than RL46): a stop event line (E, not about homing) was
    seen and no status line has arrived for 1.5 s since (status lines only come while the policy runs). */
 function robotStopped(){
   if (!connected) return false;
-  const now = performance.now();
-  if (now - phaseT < 2000) return phase === 2;
-  return stopEvT > 0 && now - stopEvT > 300 && now - telT > 1500 && telT <= stopEvT + 1000;
+  if (since(phaseT) < 2000) return phase === 2;
+  return stopEvT > 0 && since(stopEvT) > 300 && since(telT) > 1500 && telT <= stopEvT + 1000;
 }
+const robotReady = () => phaseIs(3);
+/* Stop button off (KJ) only where the robot does not act on it, and only while that state is certain; in doubt it stays on:
+   E6 start refused, no IMU / encoder frames: fresh "stopped" phase lines;
+   E7 start-up check: E7 lines keep coming (a round over 12 dead drives takes up to ~5 s) and no phase line since - the
+   first phase line means the check is over and the robot reads the controller again. */
+const CHECK_FRESH_MS = 6000;
+const checking = () => telErr === 7 && since(checkT) < CHECK_FRESH_MS && phaseT < checkT;
+const stopIgnored = () => connected && ((telErr === 6 && phaseIs(2)) || checking());
+/* after the homing code the Pi program starts again: no lines for some seconds */
+function restarting(){
+  const d = since(homeT);
+  if (!connected || d > 20000 || checkT > homeT) return false;
+  if (since(phaseT) < 2000 && phaseT > homeT && phase !== 2) return false;
+  return !(d > 3000 && phaseIs(2));       // still "stopped" after 3 s: the code was not taken
+}
+
+/* ---------------- failing parts ---------------- */
+// place on the map: leg FL FR RL RR * 3 + roll hip knee; -1 = IMU
+const NODE_AT = {0x019:0, 0x014:1, 0x015:2, 0x018:3, 0x016:4, 0x017:5, 0x021:6, 0x010:7, 0x011:8, 0x020:9, 0x012:10, 0x013:11};
+const LEG_KO = ['앞왼쪽', '앞오른쪽', '뒤왼쪽', '뒤오른쪽'], PART_KO = ['롤', '허벅지', '무릎'];
+const joint = i => i < 0 ? 'IMU' : LEG_KO[Math.floor(i / 3)] + ' ' + PART_KO[i % 3];
+const IMU_KO = {acc:'가속도', gyro:'자이로', euler:'각도'};
+function partOf(id, raw){                // id: node or 'imu'; raw: what the robot wrote -> {at, why, code}
+  const code = raw.replace(/\(\d+\/\d+ ok\)/, '').replace(/^err /, '').trim();
+  if (id === 'imu'){
+    const k = code.split(/[\/ ]+/).filter(x => IMU_KO[x]).map(x => IMU_KO[x]);
+    return {at: -1, why: (k.length ? k.join('·') + ' ' : '') + '신호 없음', code: ''};
+  }
+  const p = {at: NODE_AT[id] ?? 99, why: '이상', code};
+  const enc = /encoder/.test(code), mot = /motor/.test(code);
+  if (/^no answer/.test(code)) Object.assign(p, {why: '응답 없음', code: ''});
+  else if (/^(FL|FR|RL|RR)_(roll|hip|knee)/.test(code)) Object.assign(p, {why: '엔코더 신호 없음', code: ''});
+  else if (/^$/.test(code)) p.why = '엔코더 신호 없음';
+  else if (enc && mot) p.why = '모터·엔코더 이상';
+  else if (enc) p.why = '엔코더 이상';
+  else if (/motor 0x8(?![0-9A-F])/.test(code)) p.why = '드라이버 고장';       // ODrive 0.5.1 motor error DRV_FAULT
+  else if (mot) p.why = '모터 고장';
+  else if (/^no heartbeat/.test(code)) Object.assign(p, {why: '신호 없음', code: ''});
+  else if (/controller/.test(code)) p.why = '제어 이상';
+  else if (/^state /.test(code)) p.why = '제어 꺼짐';
+  if (p.at === 99) p.code = '0x' + id.toString(16).toUpperCase().padStart(3, '0') + ' ' + p.code;
+  return p;
+}
+const byPlace = (a, b) => (a.at < 0) - (b.at < 0) || a.at - b.at;
+/* one line that names everything (Pi up to RL53): "drive fault 0x013: axis 0x40 motor | 0x014: no heartbeat",
+   "refused: no frames IMU acc 0x014 FL_hip", "0x013 no answer (3/12 ok)", "all 12 encoders" */
+function partsOf(txt){
+  const out = new Map();
+  if (/all 12 encoders/.test(txt)) for (const n in NODE_AT) out.set(+n, partOf(+n, ''));
+  for (const q of txt.matchAll(/0x(0[12][0-9A-F]):? ?(.*?)(?= *(?:roll )?0x0[12][0-9A-F]\b| *\||$)/g))
+    out.set(parseInt(q[1], 16), partOf(parseInt(q[1], 16), q[2].replace(/ \.\.\.$/, '')));
+  const im = /(?:IMU|imu no data) ((?:acc|gyro|euler|[\/ ])+)/.exec(txt);
+  if (im) out.set('imu', partOf('imu', im[1]));
+  return [...out.values()].sort(byPlace);
+}
+/* list of failing parts (E2, E3, E6, E7, E8; Pi RL54): k not above the last k = a new round; a part that was not named in the last
+   LIST_ROUNDS rounds is dropped (repaired), so one lost line does not make it flicker */
+const LIST_ROUNDS = 3;
+let badList = null;                     // {code, k, round, items: Map part -> {p, round}, shown}
+let what = {code: 0, text: '', parts: [], refused: false};    // what the last error line said
+let page = 0;                           // which three parts of the list are shown
+function badLine(code, txt){            // true when the line belongs to a list
+  const q = /^(?:scan |sensor data missing |refused: no frames |(?:refused: )?drive fault )?(\d+)\/(\d+) (?:roll )?(.+)$/.exec(txt);
+  if (!q) return false;
+  const k = +q[1], nd = /^0x([0-9A-F]{3}) (.*)$/.exec(q[3]);
+  if (!badList || badList.code !== code) badList = {code, k: 0, round: 1, items: new Map(), shown: ''};
+  if (k <= badList.k) badList.round++;
+  badList.k = k;
+  const id = nd ? parseInt(nd[1], 16) : 'imu';
+  badList.items.set(id, {p: partOf(id, nd ? nd[2] : q[3].replace(/^(imu no data|IMU) ?/, '')), round: badList.round});
+  for (const [p, v] of badList.items) if (badList.round - v.round >= LIST_ROUNDS) badList.items.delete(p);
+  if (k === +q[2]){                     // end of a round: show it when something changed
+    const parts = [...badList.items.values()].map(v => v.p).sort(byPlace), s = JSON.stringify(parts);
+    if (s !== badList.shown){ badList.shown = s; setWhat(code, txt, parts); buzz(); }
+  }
+  return true;
+}
+function setWhat(code, text, parts){
+  if (code !== what.code) page = 0;
+  what = {code, text, parts, refused: /^refused/.test(text)};
+}
+function buzz(){ if (navigator.vibrate) navigator.vibrate([250, 120, 250]); }
+
+/* ---------------- warnings ---------------- */
+let warn = null, warnTimer = null;      // {code, text}
+const WARN_MS = {1:6000, 3:12000, 4:12000, 5:6000};      // 2 stays until it is closed; the Pi resends W1 .. W4 every 10 s
+function showWarn(code, text){
+  if (warn && warn.code === 2 && code !== 2) return;     // the red one is not covered by a lower one
+  warn = {code, text};
+  clearTimeout(warnTimer);
+  if (WARN_MS[code]) warnTimer = setTimeout(shutWarn, WARN_MS[code]);
+  buzz();
+}
+function shutWarn(){ warn = null; clearTimeout(warnTimer); render(); }
+
+let bodyLast = '', bodyLastT = -1e9;
 function onTel(ev){
   telBuf += new TextDecoder().decode(ev.target.value);
-  let i;
+  let i, seen = false;
   while ((i = telBuf.indexOf('\n')) >= 0){
     const line = telBuf.slice(0, i).trim();
     telBuf = telBuf.slice(i + 1);
@@ -437,10 +393,11 @@ function onTel(ev){
     for (const ch of body) c ^= ch.charCodeAt(0);
     if (c !== parseInt(line.slice(st + 1, st + 3), 16)) continue;
     const p = body.split(',');
+    const now = performance.now();
     if (p[0] === 'T' && p.length >= 5){
-      const e = parseInt(p[1], 10) || 0, b = parseInt(p[2], 10);
-      const now = performance.now();
-      if (e && e !== telErr && now - errLastT > 3000) showErr(e, '');   // no E line seen: title only
+      const e = statusCode(parseInt(p[1], 10) || 0), b = parseInt(p[2], 10);
+      if (e && e !== telErr){ setWhat(e, '', []); buzz(); }            // no E line seen: title only
+      if (e === 7) checkT = now;
       telErr = e; telBat = isNaN(b) ? -1 : b; telT = now;
       odoVx = parseInt(p[3], 10) / 1000; odoVy = parseInt(p[4], 10) / 1000;
       odoT = now;
@@ -449,37 +406,50 @@ function onTel(ev){
       if (p.length >= 8){ const sv = parseInt(p[7], 10); telStall = isNaN(sv) ? -1 : sv; } else telStall = -1;
     } else if (p[0] === 'O' && p.length >= 3){
       odoVx = parseInt(p[1], 10) / 1000; odoVy = parseInt(p[2], 10) / 1000;
-      odoT = performance.now();
+      odoT = now;
     } else if (p[0] === 'P' && p.length >= 2){
-      phase = parseInt(p[1], 10); phaseT = performance.now();
+      const was = phase;
+      phase = parseInt(p[1], 10); phaseT = now;
+      newNums = p[2] === '2';
+      // errors the new phase has left behind (normally an E0 line has already cleared them)
+      if (was === 3 && phase === 1) telErr = 0;                        // started: the refusal is over
+      if (phase === 0 && telErr !== 8) telErr = 0;                     // start-up goes on: only a failed scan stays
+      if (phase === 2 && (telErr === 7 || telErr === 8 || (telErr === 5 && newNums))) telErr = 0;
     } else if ((p[0] === 'E' || p[0] === 'W') && p.length >= 2){
-      const now = performance.now();              // the Pi sends each error line 3 times
-      let e = parseInt(p[1], 10) || 0, warn = p[0] === 'W';
-      const txt = p.slice(2).join(',');
-      if (!warn && e >= 8){ warn = true; e -= 7; }                                   // Pi up to RL52
-      if (!warn && e === 5 && /^homing refused/.test(txt)) warn = true;           // Pi up to RL52
-      if (body !== errLast || now - errLastT > 3000) showErr(e, txt, warn);
-      errLast = body; errLastT = now;
-      if (!warn) telErr = e;                       // a warning leaves err alone: the robot keeps running
+      const raw = parseInt(p[1], 10) || 0, txt = p.slice(2).join(',');
+      const [e, isWarn] = p[0] === 'W' ? [raw, true] : errCode(raw, txt);
+      const again = body === bodyLast && now - bodyLastT <= 3000;      // the Pi sends each error line 3 times
+      if (isWarn){ if (!again) showWarn(e, txt); }
+      else {
+        lastRaw = raw; lastCode = e;
+        if (!(e > 1 && badLine(e, txt))){
+          badList = null;
+          if (!again || what.code !== e){ setWhat(e, txt, e > 1 ? partsOf(txt) : []); if (e) buzz(); }
+        }
+        if (e === 7) checkT = now;
+        telErr = e;                                // a warning leaves err alone: the robot keeps running
+      }
+      bodyLast = body; bodyLastT = now;
       if (/homing/i.test(txt)) stopEvT = -1e9;     // "homing: restarting" / "homing refused": not (or no longer) stopped
-      else if (!warn) stopEvT = now;
+      else if (!isWarn) stopEvT = now;
     }
+    gate();
+    seen = true;
   }
+  if (seen) render();                   // at once: an error screen must not wait for the next round
   if (telBuf.length > 256) telBuf = '';
 }
 
 async function connect(){
-  if (!navigator.bluetooth){
-    $('nm').textContent = 'Web Bluetooth 미지원';
-    return;
-  }
+  if (linking || connected) return;
+  if (!navigator.bluetooth){ linkMsg = '크롬 브라우저에서만 연결됩니다'; render(); return; }
+  linking = true; linkMsg = ''; render();
   try{
-    $('nm').textContent = 'scanning...';
     dev = await navigator.bluetooth.requestDevice({
       filters:[{services:[SVC]}, {namePrefix:'QUAD'}],
       optionalServices:[SVC]
     });
-    dev.addEventListener('gattserverdisconnected', onDrop);
+    dev.addEventListener('gattserverdisconnected', onGattDrop);
     const srv = await dev.gatt.connect();
     const s   = await srv.getPrimaryService(SVC);
     rxc = await s.getCharacteristic(RXC);
@@ -488,26 +458,28 @@ async function connect(){
       txc.addEventListener('characteristicvaluechanged', onTel);
       await txc.startNotifications();
     }catch(e){ txc = null; }
-    connected = true;
-    $('dot').classList.add('on');
-    $('nm').textContent = dev.name || 'connected';
-    $('btn_conn').textContent = '해제';
+    connected = true; lost = false;
   }catch(e){
-    $('nm').textContent = 'fail: ' + e.message;
+    linkMsg = e.name === 'NotFoundError' ? '로봇을 고르지 않았습니다' : '연결 실패 · ' + e.name;
+    if (dev && dev.gatt && dev.gatt.connected) dev.gatt.disconnect();
   }
+  linking = false;
+  if (connected && camSrc === 'phone' && !stream) camOn();
+  render();
 }
+function onGattDrop(ev){ if (!ev.target.gatt.connected) onDrop(); }
 function onDrop(){
+  if (connected) lost = phase === 1 && !telErr;      // the robot keeps standing with power in its legs
   connected = false; rxc = null; txc = null; telBuf = '';
-  phaseT = -1e9; stopEvT = -1e9;
-  $('dot').classList.remove('on');
-  $('nm').textContent = 'disconnected';
-  $('btn_conn').textContent = '연결';
+  phase = -1; phaseT = -1e9; stopEvT = -1e9; checkT = -1e9; homeT = -1e9;
+  badList = null; lastRaw = -1; newNums = false;
+  telErr = 0; telV = -1; telBat = -1; telHeat = -1; telStall = -1; odoT = -1e9; telT = -1e9;
+  gate(); sitOff(); render();
 }
 function disconnect(){
   if (dev && dev.gatt.connected) dev.gatt.disconnect();
   onDrop();
 }
-$('btn_conn').onclick = () => connected ? disconnect() : connect();
 
 /* ---------------- tx ---------------- */
 function frame(){
@@ -521,7 +493,6 @@ async function send(force){
   if (txBusy){ txPend = true; return; }
   txBusy = true;
   const bytes = new TextEncoder().encode(str);
-  txLen = bytes.length;
   try{
     if (bytes.length <= BLE_CHUNK){
       await rxc.writeValueWithoutResponse(bytes);
@@ -529,7 +500,7 @@ async function send(force){
       for (let i = 0; i < bytes.length; i += BLE_CHUNK)
         await rxc.writeValueWithoutResponse(bytes.subarray(i, i + BLE_CHUNK));
     }
-  }catch(e){ txErr++; txErrMsg = e.name; }
+  }catch(e){ txErr++; }
   txBusy = false;
   if (txPend){ txPend = false; send(true); }
 }
@@ -538,15 +509,17 @@ async function send(force){
 let fvx = 0, fvz = 0, fvr = 0, ftr = 0, ftp = 0, fty = 0;
 
 function tick(){
+  gate();
   const hi = VX_MAX * (boost ? BOOST : 1);
   const lo = VX_MIN * (boost ? BOOST : 1);
 
   if (S.m === 0){
     // walk pad: drag distance from the centre = speed (up = forward, left = +z); slider: turn rate
     const hz = VZ_MAX;                    // side speed is not boosted
-    T.vx = wDrag ? (wy > 0 ? wy * hi : -wy * lo) : 0;
-    T.vz = wDrag ? -wx * hz : 0;
-    T.vr = rDrag ? rv * VR_MAX : 0;
+    const a = dz(J.a);
+    T.vx = a > 0 ? a * hi : -a * lo;
+    T.vz = dz(J.b) * hz;
+    T.vr = dz(J.r) * VR_MAX;
 
     const ku = 1 / (WALK_UP * TX_HZ), kd = 1 / (WALK_DN * TX_HZ);
     // slow down from the current limit in WALK_DN (BOOST speeds stop as fast as normal ones);
@@ -557,369 +530,483 @@ function tick(){
     fvz = approach(fvz, T.vz, VZ_MAX * ku, hz * kd);
     fvr = approach(fvr, T.vr, VR_MAX * ku, VR_MAX * kd);
 
-    S.vx = Math.round(clamp(fvx, lo, hi));
-    S.vz = Math.round(clamp(fvz, -hz, hz));
-    S.vr = Math.round(clamp(fvr, -VR_MAX, VR_MAX));
+    S.vx = Math.round(clamp(fvx, lo, hi)) + 0;       // + 0: no "-0"
+    S.vz = Math.round(clamp(fvz, -hz, hz)) + 0;
+    S.vr = Math.round(clamp(fvr, -VR_MAX, VR_MAX)) + 0;
     S.tr = S.tp = S.ty = 0;
-    // knob and slider show the speed actually sent (ramped)
-    wknobTo(-S.vz / hz, S.vx >= 0 ? S.vx / hi : -S.vx / lo);
-    if (!rDrag) $('s_vr').value = -S.vr;
+    // knobs show the speed actually sent (ramped)
+    drawKnobs(fvx >= 0 ? fvx / hi : -fvx / lo, fvz / hz, fvr / VR_MAX);
   }else{
     const sp = TILT_SPEEDS[tspd];
     const k = 1 / (sp.r * TX_HZ);          // fraction of MAX per frame
-    ftr = slew(ftr, tDrag ? T.tr : 0, TR_MAX * k);
-    ftp = slew(ftp, tDrag ? T.tp : 0, TP_MAX * k);
-    fty = slew(fty, yDrag ? T.ty : 0, TY_MAX / (sp.y * TX_HZ));
-    if (!yDrag) $('s_ty').value = Math.round(fty);
-    S.tr = Math.round(clamp(ftr, -TR_MAX, TR_MAX));
-    S.tp = Math.round(clamp(ftp, -TP_MAX, TP_MAX));
-    S.ty = Math.round(clamp(fty, -TY_MAX, TY_MAX));
+    T.tr = J.b * TR_MAX; T.tp = J.a * TP_MAX; T.ty = -J.r * TY_MAX;      // yaw: right = +
+    ftr = slew(ftr, T.tr, TR_MAX * k);
+    ftp = slew(ftp, T.tp, TP_MAX * k);
+    fty = slew(fty, T.ty, TY_MAX / (sp.y * TX_HZ));
+    S.tr = Math.round(clamp(ftr, -TR_MAX, TR_MAX)) + 0;
+    S.tp = Math.round(clamp(ftp, -TP_MAX, TP_MAX)) + 0;
+    S.ty = Math.round(clamp(fty, -TY_MAX, TY_MAX)) + 0;
     S.vx = S.vz = S.vr = 0;
-    knobTo(-S.tr / TR_MAX, S.tp / TP_MAX);
+    drawKnobs(ftp / TP_MAX, ftr / TR_MAX, -fty / TY_MAX);
   }
-
-  paint();
   send(true);
 }
-setInterval(tick, 1000 / TX_HZ);
 
-/* ---------------- paint ---------------- */
-function paint(){
-  $('v_mid').textContent = S.m === 0 ? S.vr : S.ty;
-  $('v_h').textContent   = (S.h/10).toFixed(1);
-  $('out').textContent =
-    S.m === 0
-      ? `보행  vx ${S.vx}  vz ${S.vz}  vr ${S.vr}  h ${(S.h/10).toFixed(1)}mm  a ${S.a}` +
-        (boost ? '  BOOST' : '')
-      : `틸트  roll ${S.tr}  pitch ${S.tp}  yaw ${S.ty}  h ${(S.h/10).toFixed(1)}mm`;
-  if (connected)
-    $('out').textContent += `   tx ${txLen}B` + (txErr ? `  err ${txErr} ${txErrMsg}` : '');
-  // status from the Pi at the end of the line (RL30): error code and battery %; -- = nothing received / not measured
-  const tl = connected && performance.now() - telT < 1500;
-  const sp = document.createElement('span');
-  sp.className = telErr ? 'eb' : '';
-  sp.textContent = `   err ${telErr ? 'E' + telErr : (tl ? '0' : '--')}`;
-  const bp = document.createElement('span');
-  const bt = [telBat >= 0 ? telBat + '%' : '', telV > 0 ? telV.toFixed(1) + 'V' : ''].filter(x => x).join(' ');
-  bp.className = telV > 0 && telV < VBAT_WARN ? 'lowb' : '';
-  bp.textContent = `  bat ${bt || '--'}`;
-  const hpn = document.createElement('span');
-  hpn.className = telHeat >= 100 ? 'hot' : (telHeat >= HEAT_WARN_PCT ? 'lowb' : '');
-  hpn.textContent = `  heat ${telHeat >= 0 ? telHeat + '%' : '--'}`;
-  const stn = document.createElement('span');     // stall % (RL49): current of a motor that is not moving
-  stn.className = telStall >= 100 ? 'hot' : (telStall >= STALL_WARN_PCT ? 'lowb' : '');
-  stn.textContent = telStall >= 0 ? `  stall ${telStall}%` : '';
-  $('out').append(sp, bp, hpn, stn);
-  // measured speed (leg odometry on the Pi), shown while lines arrive
-  const live = connected && performance.now() - odoT < 1500;
-  $('v_odo').classList.toggle('live', live);
-  $('v_odo').textContent = live
-    ? `speed ${odoVx.toFixed(2)} m/s` + (Math.abs(odoVy) >= 0.05 ? `  side ${odoVy.toFixed(2)}` : '')
-    : (connected && !txc ? 'speed -- (no notify)' : 'speed --');
-}
-
-/* ---------------- mode ---------------- */
+/* ---------------- mode, commands to zero ---------------- */
+const fingers = new Map();               // pointerId -> name of the control it drags
 function clearAll(){
   fvx = fvz = fvr = ftr = ftp = fty = 0;
   T.vx = T.vz = T.vr = T.tr = T.tp = T.ty = 0;
   S.vx = S.vz = S.vr = S.tr = S.tp = S.ty = 0;
-  $('s_ty').value = 0; $('s_vr').value = 0;
-  tDrag = false; yDrag = false; wDrag = false; rDrag = false; midDrag = false; wx = wy = rv = 0;
-  knobTo(0, 0); wknobTo(0, 0);
+  J.a = J.b = J.r = 0;
+  fingers.clear();
 }
 function setMode(m){
   if (jumpLock) return;
   sitOff();
-  S.m = m; clearAll();
-  $('m0').classList.toggle('sel', m === 0);
-  $('m1').classList.toggle('sel', m === 1);
-  $('pan0').classList.toggle('hide', m !== 0);
-  $('pan1').classList.toggle('hide', m === 0);
-  $('rot0').classList.toggle('hide', m !== 0);
-  $('rot1').classList.toggle('hide', m === 0);
-  // v53: the walking policy has no height input (the Pi uses h in tilt mode only), so the height controls show in tilt only
-  document.querySelectorAll('.hctl').forEach(el => el.classList.toggle('hide', m === 0));
-  document.querySelector('.zone.mid').classList.add('wide');   // both modes use a slider
-  $('zl_left').textContent = m === 0 ? '방향  x / z' : '틸트  roll / pitch';
-  $('zl_mid').textContent  = m === 0 ? '회전  r'     : 'yaw';
-  paint(); send(true);
+  S.m = m; clearAll(); send(true);
 }
-$('m0').onclick = () => setMode(0);
-$('m1').onclick = () => setMode(1);
-$('btn_stop').onclick = () => { sitOff(); clearAll(); paint(); send(true); };
-/* ---------------- robot stop / homing (v54, Pi RL40) ----------------
-   stop   a = 8: damping mode, in every phase (walking, tilt, emote, homing, stand-up). The old zero-command
-                 button is now "중립" (commands to zero, the robot keeps standing).
+/* The policy stopped running (or is not known to run any more): commands to zero at once, every finger has to be lifted and
+   put down again. S.a is left alone, so a stop / homing / start code keeps going out. When only the phase lines are missing
+   the sit request stays: taking it back would make the robot stand up by itself. */
+let wasOn = false;
+function gate(){
+  const now = running();
+  if (wasOn && !now){
+    clearAll(); boost = false; menu = false;
+    if (!(connected && phase === 1 && !telErr)){ sitOff(); if (warn && warn.code !== 5) shutWarn(); }
+    send(true);
+  }
+  if (now !== wasOn){ wasOn = now; render(); }
+}
+
+/* ---------------- robot stop / homing / start (v54, v55, v60) ----------------
+   stop   a = 8: damping mode, in every phase (walking, tilt, emote, homing, stand-up). Two taps within STOP_DBL_MS, the
+                 first one only arms the button, so a slip of the finger does not drop the robot.
    homing a = 9: the Pi accepts it only after a stop and then restarts its program (start-up check, beep, homing);
-                 otherwise it answers "homing refused" (E5). The button is disabled unless the robot is stopped
-                 (v55). The code is repeated every 100 ms while the pulse lasts
-                 (the Pi wants one stop line, three homing lines in a row). */
-const CTL_STOP = 8, CTL_HOME = 9, CTL_PULSE = 0.8;
+                 otherwise it answers "homing refused" (W5). Offered only while the robot is stopped (robotStopped()).
+   start  a = 7: (Pi RL54) only after a start that was refused for the tilt (phase 3). No homing: the start checks
+                 run again and the policy starts.
+   The code is repeated every 100 ms while the pulse lasts (the Pi wants one stop line, three homing / start lines). */
+const CTL_START = 7, CTL_STOP = 8, CTL_HOME = 9, CTL_PULSE = 0.8;
 let ctlTimer = null, ctlRep = null;
-function ctlPulse(code, btn){
+function ctlPulse(code){
   sitOff(); clearAll();
-  S.a = code; btn.classList.add('go'); paint(); send(true);
+  S.a = code; send(true);
   clearInterval(ctlRep); clearTimeout(ctlTimer);
   ctlRep = setInterval(() => { if (S.a === code) send(true); }, 100);
   ctlTimer = setTimeout(() => {
     clearInterval(ctlRep);
     if (S.a === code) S.a = 0;
-    btn.classList.remove('go'); paint(); send(true);
+    send(true); render();
   }, CTL_PULSE * 1000);
 }
-/* v55: stop only on a double tap (two taps within STOP_DBL_MS; the first one only arms the button), so a slip of
-   the finger does not drop the robot. Homing only while the robot is stopped (robotStopped()). */
-const STOP_DBL_MS = 500;
+const STOP_DBL_MS = 500, STOP_GAP_MS = 60;      // two fingers that land together are one tap
 let stopArmT = -1e9, stopArmTimer = null;
-$('btn_estop').onclick = () => {
-  const now = performance.now(), b = $('btn_estop');
+function stopTap(){
+  if (!connected || stopIgnored()) return;
+  const d = since(stopArmT);
+  if (d < STOP_GAP_MS) return;
   clearTimeout(stopArmTimer);
-  if (now - stopArmT <= STOP_DBL_MS){
-    stopArmT = -1e9; b.classList.remove('arm');
-    ctlPulse(CTL_STOP, b);
+  if (d <= STOP_DBL_MS){
+    stopArmT = -1e9;
+    ctlPulse(CTL_STOP);
   } else {
-    stopArmT = now; b.classList.add('arm');
-    stopArmTimer = setTimeout(() => b.classList.remove('arm'), STOP_DBL_MS);
+    stopArmT = performance.now();
+    stopArmTimer = setTimeout(render, STOP_DBL_MS + 10);
   }
-};
-$('btn_estop').ondblclick = (ev) => ev.preventDefault();
-$('btn_home').onclick = () => {
-  if (S.a === CTL_STOP || !robotStopped()) return;
-  if (confirm('호밍을 시작할까요?\n로봇 코드가 재시작됩니다.')){
-    stopEvT = -1e9;                       // older Pi code: the robot leaves the stopped state now
-    ctlPulse(CTL_HOME, $('btn_home'));
+}
+/* The one button of the band / error screen. Homing and start ask once more in the same place; the second press counts from
+   ASK_MIN_MS on (no double tap) and up to ASK_MAX_MS. */
+const ASK_MIN_MS = 400, ASK_MAX_MS = 6000;
+let ask = '', askT = -1e9;
+const asked = act => ask === act && since(askT) < ASK_MAX_MS;
+function mainTap(){
+  const b = mainBtn();
+  if (b.act === 'connect') connect();
+  else if (b.act === 'unlink') disconnect();
+  else if ((b.act === 'home' || b.act === 'start') && S.a !== CTL_STOP){
+    if (!asked(b.act)){ ask = b.act; askT = performance.now(); return; }
+    if (since(askT) < ASK_MIN_MS) return;
+    ask = '';
+    if (b.act === 'home'){
+      stopEvT = -1e9;                       // older Pi code: the robot leaves the stopped state now
+      homeT = performance.now();
+      ctlPulse(CTL_HOME);
+    } else ctlPulse(CTL_START);
   }
-};
-setInterval(() => { $('btn_home').disabled = !robotStopped(); }, 200);
-$('btn_h0').onclick = () => { S.h = 0; $('s_h').value = 0; paint(); send(true); };
+}
 
-/* ---------------- jump: hold 0.5 s, then a = 1 pulse and a 1.5 s lock ---------------- */
-const JUMP_HOLD = 0.5, JUMP_PULSE = 0.3, JUMP_LOCK = 1.5;   // s
-const jb = $('btn_jump'), jlab = jb.querySelector('span'), jcool = jb.querySelector('.cool');
-function jumpCool(t0){
-  // refill gauge + countdown until the lock ends
-  const u = (performance.now() - t0) / (JUMP_LOCK*1000);
-  if (!jumpLock || u >= 1){ jcool.style.transform = 'scaleX(0)'; jb.classList.remove('cooling'); return; }
-  jcool.style.transform = `scaleX(${u})`;
-  if (!jb.classList.contains('go'))
-    jlab.textContent = ((1 - u)*JUMP_LOCK).toFixed(1) + ' s';
-  requestAnimationFrame(() => jumpCool(t0));
-}
-let jumpLock = false, jumpTimer = 0;
-function jumpReady(){
-  return S.m === 0 && !jumpLock && !wDrag && !rDrag && S.vx === 0 && S.vz === 0 && S.vr === 0;
-}
-function jumpUi(){ jb.disabled = !jumpReady() && !jb.classList.contains('hold'); }
-function jumpCancel(){ clearTimeout(jumpTimer); jb.classList.remove('hold'); }
-function jumpFire(){
-  jb.classList.remove('hold');
+/* ---------------- jump (hidden since v53): hold 0.5 s, then a = 1 pulse and a 1.5 s lock ---------------- */
+const JUMP_PULSE = 0.3, JUMP_LOCK = 1.5;   // s
+let jumpLock = false;
+function jumpFire(){                       // no button calls it now
+  if (S.m !== 0 || !live() || S.vx || S.vz || S.vr || S.a) return;
   clearAll();
-  jumpLock = true; document.body.classList.add('locked');
-  S.a = 1; jb.classList.add('go', 'cooling'); jlab.textContent = '점프!';
-  paint(); send(true);
-  jumpCool(performance.now());
-  setTimeout(() => { S.a = 0; jb.classList.remove('go');
-                     paint(); send(true); }, JUMP_PULSE*1000);
-  setTimeout(() => { jumpLock = false; document.body.classList.remove('locked');
-                     jlab.textContent = '점프'; jumpUi(); }, JUMP_LOCK*1000);
-  jumpUi();
+  jumpLock = true; S.a = 1; send(true);
+  setTimeout(() => { if (S.a === 1) S.a = 0; send(true); }, JUMP_PULSE*1000);
+  setTimeout(() => { jumpLock = false; render(); }, JUMP_LOCK*1000);
 }
-jb.addEventListener('pointerdown', e => {
-  e.preventDefault();
-  if (!jumpReady()) return;
-  jb.setPointerCapture?.(e.pointerId);
-  jb.classList.add('hold');
-  jumpTimer = setTimeout(jumpFire, JUMP_HOLD*1000);
-});
-['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => jb.addEventListener(ev, jumpCancel));
-setInterval(jumpUi, 100);
 
 /* ---------------- emotes (Pi RL23): a = 2 wave, 3 bow (0.4 s pulse), 4 sit (while toggled on) ----------------
    The Pi starts an emote only after the robot has stood still for 1 s in walk mode and ignores the walk pad
    while it runs; sit stands up again when the toggle goes off (after at least 3.5 s). */
 const EMO_PULSE = 0.4;   // s
 let sitOn = false, emoTimer = 0;
-// v52: wave button removed (KJ 2026-12-04); the Pi still accepts a = 2
-const eBow = $('e_bow'), eSit = $('e_sit');
-function emoReady(){ return S.m === 0 && !jumpLock && !sitOn && S.a === 0; }
-function emoUi(){
-  eBow.disabled = !emoReady() && !eBow.classList.contains('go');
-  eSit.disabled = S.m !== 0 || (S.a !== 0 && S.a !== 4);
-  eSit.classList.toggle('go', sitOn);
-}
-function emoPulse(code, btn){
+function emoReady(){ return S.m === 0 && live() && S.a === 0; }
+function emoPulse(code){
   if (!emoReady()) return;
   clearAll();
-  S.a = code; btn.classList.add('go'); paint(); send(true);
+  S.a = code; send(true);
   clearTimeout(emoTimer);
-  emoTimer = setTimeout(() => { S.a = 0; btn.classList.remove('go'); paint(); send(true); emoUi(); }, EMO_PULSE*1000);
-  emoUi();
+  emoTimer = setTimeout(() => { if (S.a === code) S.a = 0; send(true); render(); }, EMO_PULSE*1000);
 }
 function sitOff(){
   if (!sitOn) return;
-  sitOn = false; if (S.a === 4) S.a = 0; emoUi();
+  sitOn = false; if (S.a === 4) S.a = 0;
 }
-eBow.onclick  = () => emoPulse(3, eBow);
-eSit.onclick  = () => {
-  if (S.m !== 0) return;
-  if (sitOn){ sitOff(); }
-  else if (S.a === 0){ clearAll(); sitOn = true; S.a = 4; }
-  emoUi(); paint(); send(true);
+function sitDown(){
+  if (!emoReady()) return;
+  clearAll(); sitOn = true; S.a = 4; send(true);
+}
+
+/* ---------------- screen ---------------- */
+let menu = false;
+// [name, what to do]; numbers as on the screen
+const ERR = {
+  1: ['배터리 부족', '배터리를 바꾸고 전원을 켜세요'],
+  2: ['모터 이상', '호밍해도 남으면\n전원을 껐다 켜세요'],
+  3: ['센서 끊김', '배선을 확인한 뒤 호밍하세요'],
+  4: ['넘어짐', '로봇을 뒤집은 뒤 호밍하세요'],
+  5: ['시작 거부', '다리에 힘이 들어가 있습니다.\n옮길 때 몸통 버튼을 조심하세요.\n눌리면 바로 시작됩니다'],
+  6: ['시작 거부', '다리에 힘이 들어가 있습니다.\n뒤집고 배선 확인 후 호밍하세요'],
+  7: ['시작 점검 실패', '손을 빼세요.\n고치면 다리가 바로 움직입니다'],
+  8: ['호밍 후 검사 실패', '모터를 고친 뒤\n정지를 두 번 누르고 호밍하세요'],
+  LOST: ['멈추려면 몸통 버튼을 누르세요', '']
 };
-setInterval(emoUi, 100);
-function tspdUi(){ $('btn_tspd').textContent = '틸트 ' + TILT_SPEEDS[tspd].n; }
-$('btn_tspd').onclick = () => {
-  tspd = (tspd + 1) % TILT_SPEEDS.length;
-  try { localStorage.setItem('tilt_speed', String(tspd)); } catch(e) {}
-  tspdUi();
+const WARN = {
+  1: ['발열 경고 · 주행 부하', '속도를 줄이거나 쉬게 하세요'],
+  2: ['발열 높음 · 주행 부하', '바로 멈추고 식히세요'],
+  3: ['정지 과부하 · 멈춘 채 힘 주는 중', '자세를 바꾸거나 내려놓으세요'],
+  4: ['추종 오차 지속', '그 관절을 확인하세요'],
+  5: ['호밍 거부 · 로봇이 멈춘 상태가 아님', '먼저 정지한 뒤 호밍을 누르세요']
 };
-tspdUi();
-$('btn_boost').onclick = () => {
-  boost = !boost;
-  $('btn_boost').classList.toggle('on', boost);
-  $('pan0').classList.toggle('boost', boost);
-  paint();
+function warnWhat(code, text){           // "stall 0x018 FR_roll 5.6 A not moving (130%)" -> Korean line
+  const hint = WARN[code] ? WARN[code][1] : text;
+  const q = /(FL|FR|RL|RR)_(roll|hip|knee)\s+([\d.]+)\s*(A|deg)/.exec(text);
+  if (!q || code === 5) return hint;
+  const i = ['FL', 'FR', 'RL', 'RR'].indexOf(q[1]) * 3 + ['roll', 'hip', 'knee'].indexOf(q[2]);
+  return joint(i) + ' ' + (q[4] === 'A' ? q[3] + ' A' : Math.round(+q[3]) + '° 벌어짐') + ' · ' + hint;
+}
+// which error screen: 'LOST', 1 .. 8 or 0
+function curErr(){
+  if (!connected) return lost ? 'LOST' : 0;
+  if (robotReady()) return 5;
+  return restarting() ? 0 : telErr;
+}
+const held = e => e === 5 || e === 6 || (e === 2 && what.code === 2 && what.refused);   // refused start: the legs keep their power
+function mainBtn(){                      // {act, label, word, hint}; act '' = shown grey, no label = no button
+  if (!connected) return linking ? {act: '', label: lost ? '다시 연결' : '연결', word: '연결 중', hint: ''}
+                                 : {act: 'connect', label: lost ? '다시 연결' : '연결', word: '연결 안 됨', hint: linkMsg};
+  const e = curErr(), unlink = {act: 'unlink', label: '연결 해제', word: '상태 모름', hint: ''};
+  if (robotReady()) return asked('start') ? {act: 'start', label: '시작', word: '로봇이 바로 움직입니다'}
+                                          : {act: 'start', label: 'RL 시작', word: ''};
+  if (restarting()) return {...unlink, word: '다시 시작하는 중', hint: '점검이 끝나면 호밍합니다'};
+  if (e === 1) return {act: '', label: ''};
+  if (e === 7 || e === 8) return unlink;
+  if (robotStopped()) return asked('home') ? {act: 'home', label: '호밍 시작', word: held(e) ? '힘이 들어간 채 재시작됩니다' : '로봇 코드가 재시작됩니다'}
+                                           : {act: 'home', label: '호밍', word: '정지됨', hint: ''};
+  if (e) return since(phaseT) < 2000 ? {act: '', label: '호밍', word: ''} : unlink;
+  if (phaseIs(0)) return {...unlink, word: '시작 중', hint: '멈추면 몸통 버튼'};
+  return unlink;
+}
+function errWhat(e){
+  if (e === 'LOST') return '로봇은 힘을 준 채 서 있습니다. 폰으로는 멈출 수 없습니다';
+  if (e === 1) return (telV > 0 ? telV.toFixed(1) + ' V · ' : '') + '20 V 아래에서 멈춥니다';
+  const g = what.code === e ? /(?:gravity z|gz) (-?[\d.]+)/.exec(what.text) : null;
+  const deg = g ? Math.round(Math.acos(clamp(-g[1], -1, 1)) * 180 / Math.PI) : null;
+  if (e === 4) return deg === null ? '' : `몸이 ${deg}° 기울었습니다`;
+  if (e === 5) return (deg === null ? '' : `몸이 ${deg}° 기울어 있습니다 · `) + '25° 안쪽이어야 합니다';
+  return what.code === e ? what.text : '';
+}
+function errHint(e){
+  if (e === 5 && !robotReady()) return '다리에 힘이 들어가 있습니다.\n평평한 곳에 놓고 호밍하세요';      // Pi up to RL53: no ready state
+  if (e === 2 && held(e)) return '다리에 힘이 들어가 있습니다.\n뒤집고 모터 확인 후 호밍하세요';
+  return ERR[e][1];
+}
+
+// patterns: fixed to the background, the knob is a window over them
+function lines(k, half, gap, upright, cx, cy){
+  let p = '';
+  for (let i = Math.ceil((k - half) / gap); i * gap <= k + half; i++){
+    const o = i * gap - k, t = (0.8 + 2.4 * Math.exp(-(o * o) / (6 * gap * gap))) * Math.min(1, (half - Math.abs(o)) / 3);
+    const w = upright ? t : 20, h = upright ? 20 : t;
+    p += 'M' + (cx + (upright ? o : 0) - w / 2).toFixed(2) + ' ' + (cy + (upright ? 0 : o) - h / 2).toFixed(2) + 'h' + w.toFixed(2) + 'v' + h.toFixed(2) + 'h' + (-w).toFixed(2) + 'z';
+  }
+  return p;
+}
+function dots(kx, ky){
+  let p = '';
+  for (let j = Math.ceil((ky - 33) / 6); j * 6 <= ky + 33; j++) for (let i = Math.floor((kx - 44) / 7); i * 7 <= kx + 44; i++){
+    const x = i * 7 + (j % 2 ? 3.5 : 0) - kx, y = j * 6 - ky;
+    const e = Math.min(1, (33 - Math.max(Math.abs(y), 0.875 * Math.abs(x) + 0.5 * Math.abs(y))) / 4);
+    if (e < 0.05) continue;
+    const q = (0.5 + 2.4 * Math.exp(-(x * x + y * y) / 450)) * e, r = q.toFixed(2), d = (2 * q).toFixed(2);
+    p += 'M' + (40 + x - q).toFixed(2) + ' ' + (35 + y).toFixed(2) + 'a' + r + ' ' + r + ' 0 1 0 ' + d + ' 0a' + r + ' ' + r + ' 0 1 0 -' + d + ' 0';
+  }
+  return p;
+}
+// a property is written only when its value changes: drawing must not hold up the 30 Hz command lines
+const last = new Map();
+function changed(key, v){ if (last.get(key) === v) return false; last.set(key, v); return true; }
+function text(id, v){ if (changed(id + '.t', v)) $(id).textContent = v; }
+function style(id, name, v){ if (changed(id + '.' + name, v)) $(id).style[name] = v; }
+function hide(id, v){ if (changed(id + '.h', !!v)) $(id).hidden = !!v; }
+function off(id, v){ if (changed(id + '.d', !!v)) $(id).disabled = !!v; }
+function paint(id, bg, fg){ style(id, 'background', bg); style(id, 'color', fg); }
+
+// a up, b left, r left, -1 .. 1: called every tick
+function drawKnobs(a, b, r){
+  const x = -50 * b, y = -46 * a, u = -60 * r, v = -56 * S.h / AD_MAX;
+  if (changed('pad', x.toFixed(1) + ' ' + y.toFixed(1))){
+    $('padKnob').style.transform = `translate(${x}px,${y}px)`; $('padDots').setAttribute('d', dots(x, y));
+  }
+  if (changed('rot', u.toFixed(1))){
+    $('rotKnob').style.transform = `translateX(${u}px)`; $('rotLines').setAttribute('d', lines(u, 27, 6, true, 30, 32));
+  }
+  if (changed('hgt', v)){
+    $('hKnob').style.transform = `translateY(${v}px)`; $('hLines').setAttribute('d', lines(v, 17.5, 5, false, 36, 20));
+  }
+  // measured speed (leg odometry on the Pi) while lines arrive; height command in tilt mode
+  const h = S.h / 10;
+  text('num', S.m === 0 ? (connected && since(odoT) < 1500 ? Math.hypot(odoVx, odoVy).toFixed(2) : '--')
+                        : (h > 0 ? '+' : h < 0 ? '−' : '') + Math.abs(h).toFixed(1));
+}
+
+function menuItems(){
+  const walk = S.m === 0, emo = emoReady();
+  return [
+    ['인사', walk ? '고개 숙이기' : '보행에서만', emo, () => { emoPulse(3); menu = false; }],
+    ['앉기', walk ? '자세 낮추기' : '보행에서만', emo, () => { sitDown(); menu = false; }],
+    ['중립', '명령 모두 0', true, () => { sitOff(); clearAll(); send(true); menu = false; }],
+    ['카메라', camSrc === 'robot' ? '로봇' : stream ? '폰 후면' : '폰 후면 · 꺼짐', true, camNext],
+    ['틸트 속도', TILT_SPEEDS[tspd].n, true, () => { tspd = (tspd + 1) % TILT_SPEEDS.length; store('tilt_speed', tspd); }],
+    ['연결 해제', (dev && dev.name) || 'QUAD', true, disconnect]
+  ];
+}
+const level = (v, w) => v >= 100 ? 'var(--red)' : v >= w ? 'var(--orange)' : '';
+
+function render(){
+  const ink = 'var(--ink)', ground = 'var(--ground)', raised = 'var(--raised)', muted = 'var(--muted)',
+        orange = 'var(--orange)', faint = 'var(--faint)', dead = 'var(--border)', red = 'var(--red)';
+  const walk = S.m === 0, go = running(), can = live(), bo = boost && walk && go;
+  // top row
+  const volt = telV > 0 ? telV.toFixed(1) + 'V' : '--V', low = telV > 0 && telV < VBAT_WARN;
+  style('dot', 'background', go ? 'var(--cyan)' : dead);
+  text('status', (telBat >= 0 ? telBat + '% ' : '') + volt);
+  style('status', 'color', low ? orange : connected ? ink : dead);
+  paint('walk', walk ? (go ? ink : faint) : raised, go ? (walk ? ground : muted) : dead);
+  paint('tilt', walk ? raised : (go ? ink : faint), go ? (walk ? muted : ground) : dead);
+  const deaf = !connected || stopIgnored(), arm = since(stopArmT) <= STOP_DBL_MS;
+  off('stop', deaf);
+  paint('stop', deaf ? raised : arm ? ink : red, deaf ? dead : arm ? ground : ink);
+  text('stop', arm && !deaf ? '한 번 더' : '정지');
+  if (changed('stop.go', S.a === CTL_STOP)) $('stop').classList.toggle('go', S.a === CTL_STOP);
+  // controls
+  style('padBase', 'fill', bo ? faint : raised);
+  style('padEdge', 'display', bo ? '' : 'none');
+  if (changed('knob', can)) for (const k of document.querySelectorAll('.knob')) k.style.fill = can ? 'var(--cyan)' : dead;
+  hide('left', !walk);
+  text('left', sitOn ? '일어서기' : 'BOOST');
+  if (!go) paint('left', raised, dead); else if (sitOn) paint('left', ink, ground); else paint('left', boost ? orange : raised, boost ? ground : orange);
+  hide('hgt', walk); hide('zero', walk);
+  style('zero', 'color', can ? ink : dead); style('rotName', 'color', go ? muted : dead);
+  style('rot', 'top', walk ? '72px' : '240px'); style('rot', 'height', walk ? '264px' : '104px');
+  style('rotName', 'bottom', walk ? '72px' : '0'); text('rotName', walk ? '회전' : 'yaw');
+  paint('menuBtn', menu ? ink : raised, !go ? dead : menu ? ground : ink); text('menuBtn', menu ? '닫기' : '메뉴');
+  // camera
+  const phone = camSrc === 'phone';
+  style('cam', 'filter', go ? '' : 'grayscale(1) brightness(.4)');
+  hide('video', !phone || !stream); hide('rec', !phone || !stream);
+  text('feed', phone ? (stream ? '' : camMsg) : '로봇 영상 없음');
+  hide('recTime', !recOn); style('recDot', 'borderRadius', recOn ? '0' : '50%');
+  if (recOn){ const s = Math.floor((Date.now() - recT0) / 1000), z = n => String(n).padStart(2, '0'); text('recTime', z(Math.floor(s / 60)) + ':' + z(s % 60)); }
+  text('unit', walk ? 'm/s' : 'mm');
+  // band, error screen, warning
+  const e = curErr(), b = mainBtn();
+  if (b.act !== ask) ask = '';                    // the state changed under the question
+  hide('bar', go || e); hide('err', !e);
+  if (!go && !e){
+    text('barText', b.word); text('barHint', b.hint || ''); hide('barHint', !b.hint);
+    text('home', b.label); off('home', !b.act);
+  }
+  if (e){
+    const own = what.code === e ? what.parts : [], bad = own.filter(p => p.at !== 99);
+    const asking = !!ask && asked(ask);
+    text('errCode', e === 'LOST' ? '연결 끊김' : 'E' + e);
+    if (changed('errCode.w', e === 'LOST')) $('errCode').classList.toggle('word', e === 'LOST');
+    text('errName', e === 2 && held(e) ? '시작 거부 · 모터 이상' : ERR[e][0]);
+    text('errWhat', own.length ? '' : errWhat(e));
+    text('errDo', linking ? '연결 중' : asking ? b.word : e === 'LOST' ? linkMsg : errHint(e));
+    style('errDo', 'color', held(e) || e === 7 || asking ? ink : '');
+    hide('fix', !b.label); text('fix', b.label); off('fix', !b.act);
+    // every failing part is red on the map; the names come three at a time, a tap shows the next ones
+    hide('errList', !own.length); style('map', 'display', bad.length ? '' : 'none');
+    const from = page % Math.max(1, Math.ceil(own.length / 3)) * 3, row = own.slice(from, from + 3);
+    if (own.length && changed('errList', JSON.stringify([from, own]))){
+      $('errList').replaceChildren(...row.map(p => {
+        const s = document.createElement('span');
+        s.textContent = (p.at === 99 ? '모터' : joint(p.at)) + ' · ' + p.why;
+        if (p.code){ const c = document.createElement('code'); c.textContent = p.code; s.append(c); }
+        return s;
+      }));
+      if (own.length > 3){
+        const n = document.createElement('small');
+        n.textContent = (from + 1) + (row.length > 1 ? '~' + (from + row.length) : '') + ' / ' + own.length + ' · 눌러서 다음 보기';
+        $('errList').append(n);
+      }
+      $('mapBad').setAttribute('d', bad.map(p => cell(p.at)).join(''));
+    }
+  }
+  hide('warn', !warn || e);
+  if (warn){
+    const hot = warn.code === 2;
+    paint('warn', hot ? red : raised, ink); style('warnCode', 'color', hot ? ink : orange);
+    text('warnCode', 'W' + warn.code); text('warnName', WARN[warn.code] ? WARN[warn.code][0] : '경고'); text('warnWhat', warnWhat(warn.code, warn.text));
+  }
+  // menu
+  hide('menu', !menu);
+  if (menu){
+    const it = menuItems();
+    if (changed('items', JSON.stringify(it.map(m => m.slice(0, 3)))))
+      $('items').replaceChildren(...it.map((m, i) => {
+        const x = document.createElement('button'), n = document.createElement('span'), s = document.createElement('small');
+        x.type = 'button'; x.dataset.act = 'item'; x.dataset.i = i; x.disabled = !m[2];
+        n.textContent = m[0]; s.textContent = m[1]; x.append(n, s);
+        return x;
+      }));
+    text('heat', '발열 ' + (telHeat >= 0 ? telHeat + '%' : '--')); style('heat', 'color', level(telHeat, HEAT_WARN_PCT));
+    text('stall', '정지 과부하 ' + (telStall >= 0 ? telStall + '%' : '--')); style('stall', 'color', level(telStall, STALL_WARN_PCT));
+    text('volt', volt); style('volt', 'color', low ? orange : '');
+    text('ver', APP_VER + (txErr ? ' · 전송 오류 ' + txErr : ''));
+  }
+}
+// motor map seen from above, front up: three squares per leg, roll next to the body and knee outside; the IMU (-1) is a square in
+// the middle of the body, drawn only when it fails
+const cell = i => i < 0 ? 'M77 49h14v14h-14z' : 'M' + (i % 6 < 3 ? 40 - 18 * (i % 3) : 114 + 18 * (i % 3)) + ' ' + (i < 6 ? 22 : 82) + 'h14v14h-14z';
+
+/* ---------------- taps ----------------
+   FAST: on finger-down, so a second finger works while the first one drives.
+   The others on finger-up over the same button: only that counts as a user action for the Bluetooth chooser and the camera. */
+const acts = {
+  stop: stopTap,
+  main: mainTap,
+  more: () => { page++; },
+  shut: shutWarn,
+  walk: () => setMode(0), tilt: () => setMode(1),
+  left: () => { if (sitOn){ sitOff(); send(true); } else boost = !boost; },
+  zero: () => { if (live()){ S.h = 0; send(true); } },
+  menu: () => { menu = !menu; },
+  rec: () => recTap(),
+  item: el => { const m = menuItems()[+el.dataset.i]; if (m && m[2]) m[3](); }
 };
+const FAST = new Set(['stop', 'walk', 'tilt', 'left', 'zero', 'menu', 'more', 'shut']);
+const ALWAYS = new Set(['stop', 'main', 'more', 'shut']);     // the rest only while the policy runs
+function tap(el){
+  const name = el.dataset.act;
+  if (el.disabled || (!ALWAYS.has(name) && !running())) return;
+  acts[name](el); render();
+}
+const presses = new Map();               // pointerId -> button waiting for the finger to lift
+const sameBtn = (a, b) => a && b && a.dataset.act === b.dataset.act && a.dataset.i === b.dataset.i;
 
-/* ---------------- walk pad (drag = proportional x / z speed, release = stop) ---------------- */
-const wpad = $('pan0'), wknob = $('wknob');
-let wDrag = false, wx = 0, wy = 0;
-function dz(v){ return Math.abs(v) < DEAD ? 0 : (v - Math.sign(v) * DEAD) / (1 - DEAD); }
-function wknobTo(nx, ny){
-  wknob.style.left = (50 + nx*40) + '%';
-  wknob.style.top  = (50 - ny*40) + '%';
-}
-function wFromEvent(e){
-  const r = wpad.getBoundingClientRect();
-  wx = dz(clamp((e.clientX - r.left) / r.width  * 2 - 1, -1, 1));
-  wy = dz(clamp(1 - (e.clientY - r.top) / r.height * 2, -1, 1));
-}
-wpad.addEventListener('pointerdown', e => {
-  e.preventDefault(); wDrag = true;
-  wpad.setPointerCapture(e.pointerId); wFromEvent(e);
+/* ---------------- drags: each control keeps its own finger ---------------- */
+const unit = v => clamp(v, -1, 1);
+const drags = {
+  pad: {move: p => { J.a = unit((204 - p.y) / 46); J.b = unit((114 - p.x) / 50); }, end: () => { J.a = J.b = 0; }},
+  rot: {move: p => { J.r = unit((801 - p.x) / 60); }, end: () => { J.r = 0; }},
+  hgt: {move: p => { S.h = Math.round(unit((158 - p.y) / 56) * AD_MAX / 5) * 5 + 0; }, end: () => {}}
+};
+addEventListener('pointerdown', e => {
+  const act = e.target.closest('[data-act]'), grab = e.target.closest('[data-grab]');
+  if (act){
+    e.preventDefault();
+    if (FAST.has(act.dataset.act)) tap(act); else presses.set(e.pointerId, act);
+    return;
+  }
+  if (!grab || [...fingers.values()].includes(grab.dataset.grab)) return;
+  e.preventDefault();
+  if (!live()) return;        // pressed while off: it must be let go and pressed again once the controls are on
+  fingers.set(e.pointerId, grab.dataset.grab);
+  try { grab.setPointerCapture(e.pointerId); } catch (err) {}
+  drags[grab.dataset.grab].move(at(e));
 });
-wpad.addEventListener('pointermove', e => { if (wDrag){ e.preventDefault(); wFromEvent(e); } });
-['pointerup','pointercancel','pointerleave'].forEach(ev =>
-  wpad.addEventListener(ev, () => { wDrag = false; wx = wy = 0; }));
-
-/* ---------------- turn slider (left = counter-clockwise, springs back to 0) ---------------- */
-const sv = $('s_vr');
-sv.min = -VR_MAX; sv.max = VR_MAX;
-let rDrag = false, rv = 0;
-
-/* ---------------- 2d tilt pad ---------------- */
-$('ver').textContent = APP_VER;
-$('errbar').addEventListener('click', () => { $('errbar').className = ''; });
-if ('serviceWorker' in navigator){
-  addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
-}
-const tpad = $('pan1'), knob = $('knob');
-let tDrag = false;
-
-function knobTo(nx, ny){
-  knob.style.left = (50 + nx*40) + '%';
-  knob.style.top  = (50 - ny*40) + '%';
-}
-function tFromEvent(e){
-  const r = tpad.getBoundingClientRect();
-  let nx = clamp((e.clientX - r.left) / r.width  * 2 - 1, -1, 1);
-  let ny = clamp(1 - (e.clientY - r.top) / r.height * 2, -1, 1);
-  T.tr = -nx * TR_MAX;
-  T.tp =  ny * TP_MAX;
-}
-tpad.addEventListener('pointerdown', e => {
-  e.preventDefault(); tDrag = true;
-  tpad.setPointerCapture(e.pointerId); tFromEvent(e);
+addEventListener('pointermove', e => {
+  const name = fingers.get(e.pointerId);
+  if (name && live()) drags[name].move(at(e));
 });
-tpad.addEventListener('pointermove', e => { if (tDrag){ e.preventDefault(); tFromEvent(e);} });
-['pointerup','pointercancel','pointerleave'].forEach(ev =>
-  tpad.addEventListener(ev, () => { tDrag = false; }));
-
-/* ---------------- yaw slider ---------------- */
-const sy = $('s_ty');
-sy.min = -TY_MAX; sy.max = TY_MAX;   // keep the slider range tied to TY_MAX
-let yDrag = false;
-
-/* ---------------- middle panel: turn (walk) / yaw (tilt) ----------------
-   Touch anywhere in the panel; the finger's x along the slider sets the value and keeps tracking
-   (clamped at the ends) when it leaves the panel, release = back to 0. */
-const midZone = document.querySelector('.zone.mid');
-let midDrag = false;
-function midFromEvent(e){
-  const el = S.m === 0 ? sv : sy;
-  const r = el.getBoundingClientRect();
-  const th = 28;                                      // thumb width: its centre travels r.width - th
-  const u = clamp((e.clientX - r.left - th/2) / Math.max(r.width - th, 1), 0, 1) * 2 - 1;
-  if (S.m === 0){ rv = dz(-u); sv.value = Math.round(u * VR_MAX); }
-  else          { T.ty = Math.round(u * TY_MAX); sy.value = T.ty; }
+function lift(e){
+  const name = fingers.get(e.pointerId);
+  if (name){ fingers.delete(e.pointerId); drags[name].end(); }
+  const b = presses.get(e.pointerId);
+  presses.delete(e.pointerId);
+  if (b && e.type === 'pointerup'){
+    const over = document.elementFromPoint(e.clientX, e.clientY), to = over && over.closest('[data-act]');
+    if (sameBtn(b, to)) tap(to);
+  }
 }
-midZone.addEventListener('pointerdown', e => {
-  if (jumpLock) return;
-  e.preventDefault(); midDrag = true;
-  midZone.setPointerCapture(e.pointerId);
-  if (S.m === 0) rDrag = true; else yDrag = true;
-  midFromEvent(e);
-});
-midZone.addEventListener('pointermove', e => { if (midDrag){ e.preventDefault(); midFromEvent(e); } });
-['pointerup','pointercancel','lostpointercapture'].forEach(ev => midZone.addEventListener(ev, () => {
-  midDrag = false; rDrag = false; yDrag = false; rv = 0; T.ty = 0;
-}));
-
-/* ---------------- height slider ---------------- */
-$('s_h').addEventListener('input', () => { S.h = +$('s_h').value; paint(); });
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) addEventListener(t, lift);
+addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (el && e.detail === 0) tap(el); });      // keyboard
+addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('dblclick', e => e.preventDefault());
 
 /* ---------------- camera + recorder ---------------- */
-let stream = null, facing = 'environment';
-let rec = null, chunks = [], recT0 = 0;
+let stream = null, camSrc = stored('cam_src') === 'robot' ? 'robot' : 'phone', camSeq = 0, camMsg = '';
+let rec = null, chunks = [], recT0 = 0, recOn = false, recBusy = false, recOffT = 0;
+let noteTimer = null;
+function note(msg){ text('note', msg); clearTimeout(noteTimer); noteTimer = setTimeout(() => text('note', ''), 6000); }
+const CAM_ERR = {NotAllowedError: '카메라 권한이 없습니다\n브라우저 설정에서 허용한 뒤 메뉴의 카메라를 누르세요',
+                 NotFoundError: '카메라를 찾지 못했습니다', NotReadableError: '다른 앱이 카메라를 쓰고 있습니다\n메뉴의 카메라를 다시 누르세요'};
 
 async function camOn(){
   camOff();
+  const my = ++camSeq;
+  camMsg = '카메라 켜는 중'; render();
+  const video = {facingMode: 'environment', width: {ideal: 1280}, height: {ideal: 720}};
+  let got = null;
   try{
-    stream = await navigator.mediaDevices.getUserMedia({
-      video:{ facingMode: facing, width:{ideal:1280}, height:{ideal:720} },
-      audio:true
-    });
+    got = await navigator.mediaDevices.getUserMedia({video, audio: true});
   }catch(e){
     try{                                   // no mic permission -> video only
-      stream = await navigator.mediaDevices.getUserMedia({
-        video:{ facingMode: facing, width:{ideal:1280}, height:{ideal:720} },
-        audio:false
-      });
-      $('nm').textContent = 'cam: no mic (' + e.name + ')';
+      got = await navigator.mediaDevices.getUserMedia({video, audio: false});
+      note('마이크가 없어 소리 없이 녹화됩니다');
     }catch(e2){
-      $('nm').textContent = 'cam: ' + e2.name;
+      if (my === camSeq){ camMsg = CAM_ERR[e2.name] || '카메라를 켜지 못했습니다\n' + e2.name; render(); }
       return;
     }
   }
-  const v = $('cam');
+  if (my !== camSeq){ got.getTracks().forEach(t => t.stop()); return; }      // switched off meanwhile
+  stream = got; camMsg = '';
+  got.getVideoTracks()[0].addEventListener('ended', () => {
+    if (stream === got){ camOff(); camMsg = '카메라가 꺼졌습니다\n메뉴의 카메라를 누르세요'; render(); }
+  });
+  const v = $('video');
   v.muted = true;                          // preview stays silent, the recording keeps the audio
   v.srcObject = stream;
-  v.classList.add('on');
-  document.body.classList.add('cam');
-  $('btn_cam').classList.add('on');
-  $('btn_flip').style.display = '';
-  $('btn_rec').style.display  = '';
+  render();
 }
-
 function camOff(){
-  if (mp4){ recUi(false); mp4Stop(); }
-  if (rec && rec.state !== 'inactive') rec.stop();
+  camSeq++;
+  stopRec();
   if (stream) stream.getTracks().forEach(t => t.stop());
-  stream = null;
-  $('cam').srcObject = null;
-  $('cam').classList.remove('on');
-  document.body.classList.remove('cam');
-  $('btn_cam').classList.remove('on');
-  $('btn_flip').style.display = 'none';
-  $('btn_rec').style.display  = 'none';
+  stream = null; camMsg = '';
+  $('video').srcObject = null;
 }
-
-$('btn_cam').onclick  = () => stream ? camOff() : camOn();
-$('btn_flip').onclick = () => {
-  facing = (facing === 'environment') ? 'user' : 'environment';
-  if (stream) camOn();
-};
-
+function camNext(){                        // menu: phone rear <-> robot; a phone camera that is off is tried again first
+  if (camSrc === 'phone' && stream){ camSrc = 'robot'; camOff(); }
+  else { camSrc = 'phone'; camOn(); }
+  store('cam_src', camSrc);
+}
 function pickMime(){
   // WebM first: its duration gets patched on save. MP4 only as a fallback
   const c = ['video/webm;codecs=vp9,opus',
@@ -996,8 +1083,7 @@ function saveBlob(blob, ext){
 }
 
 function recUi(on){
-  $('btn_rec').classList.toggle('live', on);
-  if (!on) $('btn_rec').textContent = '⏺';
+  recOn = on; render();
 }
 
 /* ---- MP4 recorder: WebCodecs (H.264 + AAC) -> mp4-muxer, real capture timestamps ---- */
@@ -1080,7 +1166,7 @@ async function mp4Start(){
         const dur = (c.duration != null && c.duration >= 0) ? c.duration : 0;
         muxer.addAudioChunkRaw(d, c.type, c.timestamp, dur, m);
       },
-      error:  e => { $('nm').textContent = 'aenc: ' + e.message; }
+      error:  e => { note('소리 인코더 오류 · ' + e.message); }
     });
     st.aenc.configure(acfg);
   }
@@ -1120,7 +1206,6 @@ async function mp4Start(){
 async function mp4Watch(st){
   if (st !== mp4 || st.stopping || st.busy) return;
   const now = performance.now();
-  const label = 'rec mp4' + (st.aenc ? ' + ' + st.acodec : ' (no audio)');
   if (st.vout === 0 && (st.vfail || now - st.tEnc > STALL_MS)){
     st.busy = true;
     const why = st.vfail || 'no video output';
@@ -1132,10 +1217,10 @@ async function mp4Watch(st){
     }
     if (sw){
       st.stage = 1; st.newVenc(sw);
-      $('nm').textContent = `${label}  video: ${why} -> software encoder`;
+      note(`영상 인코더를 바꿔 계속 녹화합니다 (${why})`);
     }else{
       await mp4Abort(st);
-      $('nm').textContent = `mp4 video: ${why} -> webm`;
+      note(`WebM으로 바꿔 녹화합니다 (${why})`);
       startWebm(true);
     }
     st.busy = false;
@@ -1144,10 +1229,9 @@ async function mp4Watch(st){
   if (st.vfail || (st.vout > 0 && st.vin > 0 && now - st.tOut > STALL_MS && now - st.tEnc > STALL_MS)){
     const why = st.vfail || 'video stalled';
     st.newVenc(st.vcfg);
-    $('nm').textContent = `${label}  ${why} -> encoder restarted`;
+    note(`영상 인코더를 다시 시작했습니다 (${why})`);
     return;
   }
-  $('nm').textContent = `${label}  v ${st.vout}` + (st.vdrop ? ` drop ${st.vdrop}` : '');
 }
 
 // stop the MP4 path without saving (no video in it)
@@ -1169,19 +1253,19 @@ async function mp4Stop(){
   if (st.aenc){ try{ await st.aenc.flush(); }catch(e){} }
   mp4 = null;
   if (st.vout === 0){                                      // never write an audio-only file named .mp4
-    $('nm').textContent = 'mp4: no video frames recorded - nothing saved';
+    note('녹화된 영상이 없어 저장하지 않았습니다');
     return;
   }
   st.muxer.finalize();
   saveBlob(new Blob([st.muxer.target.buffer], {type: 'video/mp4'}), 'mp4');
-  $('nm').textContent = `saved mp4  v ${st.vout}` + (st.vdrop ? ` drop ${st.vdrop}` : '');
+  note('녹화를 저장했습니다');
 }
 
 // MediaRecorder WebM (fallback). keepT0: continue the running timer after an MP4 fallback
 function startWebm(keepT0){
   const mime = pickMime();
   try{ rec = new MediaRecorder(stream, mime ? {mimeType:mime} : undefined); }
-  catch(e){ $('nm').textContent = 'rec: ' + e.name; recUi(false); return; }
+  catch(e){ note('녹화 실패 · ' + e.name); recUi(false); return; }
   chunks = [];
   const t0 = keepT0 ? recT0 : Date.now();
   rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
@@ -1203,45 +1287,57 @@ function startWebm(keepT0){
   rec.start(1000);
   recT0 = t0;
   recUi(true);
-  if (!keepT0) $('nm').textContent = 'rec ' + (rec.mimeType || 'webm');
 }
-
-$('btn_rec').onclick = async () => {
-  if (!stream) return;
-
-  // stop
-  if (mp4){ recUi(false); await mp4Stop(); return; }
-  if (rec && rec.state === 'recording'){ rec.stop(); return; }
-
-  // start: MP4 via WebCodecs when available, MediaRecorder WebM otherwise
+async function stopRec(){                  // stop and save
+  if (mp4){ recUi(false); await mp4Stop(); }
+  else if (rec && rec.state === 'recording') rec.stop();
+}
+async function recTap(){
+  if (!stream || recBusy) return;
+  recBusy = true;
+  try{
+    if (recOn) await stopRec(); else await startRec();
+  }finally{ recBusy = false; render(); }
+}
+async function startRec(){                 // MP4 via WebCodecs when available, MediaRecorder WebM otherwise
   if (canMp4()){
     try{
-      if (await mp4Start()){
-        recT0 = Date.now(); recUi(true);
-        $('nm').textContent = 'rec mp4' + (mp4.aenc ? ' + ' + mp4.acodec : ' (no audio)');
-        return;
-      }
-    }catch(e){ mp4 = null; $('nm').textContent = 'mp4: ' + e.message; }
+      if (await mp4Start()){ recT0 = Date.now(); recUi(true); return; }
+    }catch(e){ mp4 = null; note('mp4: ' + e.message); }
   }
   startWebm(false);
-};
-
+}
+/* the record button is out of reach while the policy does not run: save the recording some seconds after the stop */
+const REC_TAIL_S = 5;
 setInterval(() => {
-  if (mp4 || (rec && rec.state === 'recording')){
-    const s = Math.floor((Date.now() - recT0)/1000);
-    $('btn_rec').textContent =
-      `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
-  }
+  if (!recOn || recBusy || running()){ recOffT = 0; return; }
+  if (!recOffT) recOffT = performance.now();
+  else if (since(recOffT) > REC_TAIL_S * 1000){ recOffT = 0; recTap(); }
 }, 500);
 
-/* keep the link alive if the page is hidden anyway -- zero the robot */
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden){ clearAll(); paint(); send(true); }
+/* leaving the page lets go of every control; the link stays up */
+function letGo(){ clearAll(); send(true); }
+addEventListener('blur', letGo);
+document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); });
+
+if ('serviceWorker' in navigator){
+  addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+}
+/* fonts: load every letter this page uses once, so the service worker keeps them for places without internet */
+addEventListener('load', async () => {
+  try{
+    const all = [...new Set(document.documentElement.innerHTML)].join('');
+    for (const f of ["600 16px 'IBM Plex Sans KR'", "700 16px 'IBM Plex Sans KR'", "700 20px 'Chakra Petch'", "500 14px 'IBM Plex Mono'", "600 15px 'IBM Plex Mono'"])
+      await document.fonts.load(f, all);
+  }catch(e){}
 });
 
-setMode(0);
-requestAnimationFrame(sizeV);
-setTimeout(sizeV, 200);
+$('mapAll').setAttribute('d', Array.from({length: 12}, (_, i) => cell(i)).join(''));
+addEventListener('resize', fit);
+fit();
+render();
+setInterval(tick, 1000 / TX_HZ);
+setInterval(render, 100);
 </script>
 </body>
 </html>
