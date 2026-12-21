@@ -128,7 +128,7 @@ svg{position:absolute;pointer-events:none;overflow:visible}
 <script>
 /* ==================== config ====================
    v61: new screen (KJ's design page of 2026-12-20), command values, link and stop rules as in v60 */
-const APP_VER   = 'v62';
+const APP_VER   = 'v63';
 const TX_HZ     = 30.0;
 
 const WALK_UP   = 0.17;    // walk, seconds for 0 -> base MAX while held
@@ -302,7 +302,8 @@ function restarting(){
 
 /* ---------------- failing parts ---------------- */
 // place on the map: leg FL FR RL RR * 3 + roll hip knee; -1 = IMU
-const NODE_AT = {0x019:0, 0x014:1, 0x015:2, 0x018:3, 0x016:4, 0x017:5, 0x021:6, 0x010:7, 0x011:8, 0x020:9, 0x012:10, 0x013:11};
+// roll drives: old mounting again since Pi RL54 (KJ 2026-12-21): FL 0x020, FR 0x021, RL 0x018, RR 0x019 (RL27 .. RL53: 0x019 / 0x018 / 0x021 / 0x020)
+const NODE_AT = {0x020:0, 0x014:1, 0x015:2, 0x021:3, 0x016:4, 0x017:5, 0x018:6, 0x010:7, 0x011:8, 0x019:9, 0x012:10, 0x013:11};
 const LEG_KO = ['앞왼쪽', '앞오른쪽', '뒤왼쪽', '뒤오른쪽'], PART_KO = ['롤', '허벅지', '무릎'];
 const joint = i => i < 0 ? 'IMU' : LEG_KO[Math.floor(i / 3)] + ' ' + PART_KO[i % 3];
 const IMU_KO = {acc:'가속도', gyro:'자이로', euler:'각도'};
