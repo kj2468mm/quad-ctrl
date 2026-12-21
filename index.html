@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
 <style>
-:root{color-scheme:dark;--ground:#000;--surface:#111112;--raised:#1c1c1e;--ink:#fff;--muted:#9e9ea3;--faint:#3a3a3d;--border:#6b6b70;--red:#D8382A;--cyan:#2ECFCF;--on-cyan:#0d0d0e;--orange:#ff5000}
+:root{color-scheme:dark;--ground:#000;--surface:#111112;--raised:#1c1c1e;--ink:#fff;--muted:#9e9ea3;--faint:#3a3a3d;--border:#6b6b70;--red:#D8382A;--cyan:#2ECFCF;--on-cyan:#0d0d0e;--orange:#ff5000;--green:#34C759}
 *{box-sizing:border-box;touch-action:none;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--ground)}
@@ -128,7 +128,7 @@ svg{position:absolute;pointer-events:none;overflow:visible}
 <script>
 /* ==================== config ====================
    v61: new screen (KJ's design page of 2026-12-20), command values, link and stop rules as in v60 */
-const APP_VER   = 'v63';
+const APP_VER   = 'v64';
 const TX_HZ     = 30.0;
 
 const WALK_UP   = 0.17;    // walk, seconds for 0 -> base MAX while held
@@ -416,6 +416,20 @@ function showWarn(code, text){
   buzz(code === 2 ? 'err' : 'warn');                     // heat high (red) sounds like an error
 }
 function shutWarn(){ warn = null; clearTimeout(warnTimer); render(); }
+// v64 (KJ: show a green bar when the tracking error is over). The Pi sends no "over" line: it resends W4 every 10 s
+// while the gap holds and stops 2.5 s after the joint is free. So: no W4 line for GAP_OK_MS while the policy still
+// runs (fresh T lines) = solved. A lost link or a stopped robot also ends the lines - then nothing is claimed.
+const GAP_OK_MS = 12000, OK_MS = 5000;
+let gapTimer = null;
+function gapSeen(){ clearTimeout(gapTimer); gapTimer = setTimeout(gapCleared, GAP_OK_MS); }
+function gapCleared(){
+  clearTimeout(gapTimer); gapTimer = null;
+  if (!connected || since(telT) > 2500) return;                  // lines ended because the robot stopped / link lost
+  if (warn && !warn.ok && warn.code !== 4) return;               // another warning is up: do not cover it
+  warn = {code: 4, text: '', ok: true};
+  clearTimeout(warnTimer); warnTimer = setTimeout(shutWarn, OK_MS);
+  render();
+}
 
 let bodyLast = '', bodyLastT = -1e9;
 function onTel(ev){
@@ -457,7 +471,7 @@ function onTel(ev){
       const raw = parseInt(p[1], 10) || 0, txt = p.slice(2).join(',');
       const [e, isWarn] = p[0] === 'W' ? [raw, true] : errCode(raw, txt);
       const again = body === bodyLast && now - bodyLastT <= 3000;      // the Pi sends each error line 3 times
-      if (isWarn){ if (!again) showWarn(e, txt); }
+      if (isWarn){ if (e === 4) gapSeen(); if (!again) showWarn(e, txt); }
       else {
         lastRaw = raw; lastCode = e;
         if (!(e > 1 && badLine(e, txt))){
@@ -512,6 +526,7 @@ function onDrop(){
   connected = false; rxc = null; txc = null; telBuf = '';
   phase = -1; phaseT = -1e9; stopEvT = -1e9; checkT = -1e9; homeT = -1e9;
   badList = null; lastRaw = -1; newNums = false;
+  clearTimeout(gapTimer); gapTimer = null;
   telErr = 0; telV = -1; telBat = -1; telHeat = -1; telStall = -1; odoT = -1e9; telT = -1e9;
   gate(); sitOff(); render();
 }
@@ -909,9 +924,11 @@ function render(){
   }
   hide('warn', !warn || e);
   if (warn){
-    const hot = warn.code === 2;
-    paint('warn', hot ? red : raised, ink); style('warnCode', 'color', hot ? ink : orange);
-    text('warnCode', 'W' + warn.code); text('warnName', WARN[warn.code] ? WARN[warn.code][0] : '경고'); text('warnWhat', warnWhat(warn.code, warn.text));
+    const hot = warn.code === 2, good = !!warn.ok, dark = 'var(--on-cyan)';
+    paint('warn', good ? 'var(--green)' : hot ? red : raised, good ? dark : ink); style('warnCode', 'color', good ? dark : hot ? ink : orange);
+    text('warnCode', 'W' + warn.code);
+    text('warnName', good ? '추종 오차 해결' : WARN[warn.code] ? WARN[warn.code][0] : '경고');
+    text('warnWhat', good ? '관절이 명령 위치로 돌아왔습니다' : warnWhat(warn.code, warn.text));
   }
   // menu
   hide('menu', !menu);
