@@ -128,7 +128,7 @@ svg{position:absolute;pointer-events:none;overflow:visible}
 <script>
 /* ==================== config ====================
    v61: new screen (KJ's design page of 2026-12-20), command values, link and stop rules as in v60 */
-const APP_VER   = 'v61';
+const APP_VER   = 'v62';
 const TX_HZ     = 30.0;
 
 const WALK_UP   = 0.17;    // walk, seconds for 0 -> base MAX while held
@@ -365,7 +365,44 @@ function setWhat(code, text, parts){
   if (code !== what.code) page = 0;
   what = {code, text, parts, refused: /^refused/.test(text)};
 }
-function buzz(){ if (navigator.vibrate) navigator.vibrate([250, 120, 250]); }
+/* vibration + beep (v62, KJ: "beep on the phone too on warnings and errors"): warning = two short high beeps,
+   error / stop / lost link = three long low beeps. A beep still sounding is not doubled by the next one; only an
+   error cuts a warning beep short.
+   Phones play sound only after the user has touched the page: every touch opens or resumes the audio.
+   The sound follows the phone's media volume. */
+let actx = null, beepEnd = 0, beepOsc = null, beepNow = '', beepN = 0, beepKind = '';
+function audioOn(){
+  try{
+    if (!actx){ const A = window.AudioContext || window.webkitAudioContext; if (!A) return; actx = new A(); }
+    if (actx.state === 'suspended') actx.resume().catch(() => {});
+  }catch(e){}
+}
+for (const t of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(t, audioOn, {capture: true, passive: true});
+const BEEP = {warn: [2, 1760, 0.10, 0.08], err: [3, 880, 0.25, 0.12]};     // count, Hz, tone s, gap s
+function beep(kind){
+  if (!actx) return;
+  if (actx.state === 'suspended') actx.resume().catch(() => {});
+  if (actx.state !== 'running') return;
+  if (actx.currentTime < beepEnd){
+    if (!(kind === 'err' && beepNow === 'warn')) return;
+    try{ beepOsc.stop(); }catch(e){}
+  }
+  const [n, f, on, gap] = BEEP[kind], g = actx.createGain(), o = actx.createOscillator();
+  o.type = 'square'; o.frequency.value = f;
+  let t = actx.currentTime + 0.02;
+  g.gain.setValueAtTime(0, t);
+  for (let i = 0; i < n; i++, t += on + gap){
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.25, t + 0.005);
+    g.gain.setValueAtTime(0.25, t + on - 0.01); g.gain.linearRampToValueAtTime(0, t + on);
+  }
+  o.connect(g); g.connect(actx.destination);
+  o.start(); o.stop(t); beepEnd = t; beepOsc = o; beepNow = kind;
+}
+function buzz(kind = 'err'){
+  beepN++; beepKind = kind;
+  if (navigator.vibrate) navigator.vibrate(kind === 'warn' ? [120, 80, 120] : [250, 120, 250]);
+  beep(kind);
+}
 
 /* ---------------- warnings ---------------- */
 let warn = null, warnTimer = null;      // {code, text}
@@ -375,7 +412,7 @@ function showWarn(code, text){
   warn = {code, text};
   clearTimeout(warnTimer);
   if (WARN_MS[code]) warnTimer = setTimeout(shutWarn, WARN_MS[code]);
-  buzz();
+  buzz(code === 2 ? 'err' : 'warn');                     // heat high (red) sounds like an error
 }
 function shutWarn(){ warn = null; clearTimeout(warnTimer); render(); }
 
@@ -470,6 +507,7 @@ async function connect(){
 function onGattDrop(ev){ if (!ev.target.gatt.connected) onDrop(); }
 function onDrop(){
   if (connected) lost = phase === 1 && !telErr;      // the robot keeps standing with power in its legs
+  if (lost) buzz();
   connected = false; rxc = null; txc = null; telBuf = '';
   phase = -1; phaseT = -1e9; stopEvT = -1e9; checkT = -1e9; homeT = -1e9;
   badList = null; lastRaw = -1; newNums = false;
