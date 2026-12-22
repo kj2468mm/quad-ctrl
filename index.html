@@ -32,6 +32,7 @@ svg{position:absolute;pointer-events:none;overflow:visible}
 #link{left:24px;top:12px;height:44px;display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700}
 #dot{width:10px;height:10px}
 #pageVer{font-size:14px;font-weight:600;color:var(--muted)}
+#batMin{position:absolute;left:20px;top:35px;font-size:14px;line-height:1;font-weight:600;color:var(--muted);white-space:nowrap}
 #modes{left:357px;top:12px;width:200px;height:44px;display:grid;grid-template-columns:1fr 1fr}
 #stop{right:24px;top:12px;width:180px;height:44px;font-size:18px;clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px)}
 #stop.go{filter:brightness(1.4)}
@@ -87,7 +88,7 @@ svg{position:absolute;pointer-events:none;overflow:visible}
 <body>
 <div id="safe"></div>
 <div id="stage">
-<div id="link" class="tech"><span id="dot"></span><span id="status"></span><span id="pageVer"></span></div>
+<div id="link" class="tech"><span id="dot"></span><span id="status"></span><span id="pageVer"></span><span id="batMin"></span></div>
 <div id="modes"><button type="button" id="walk" data-act="walk">보행</button><button type="button" id="tilt" data-act="tilt">틸트</button></div>
 <button type="button" id="stop" data-act="stop">정지</button>
 
@@ -129,7 +130,7 @@ svg{position:absolute;pointer-events:none;overflow:visible}
 <script>
 /* ==================== config ====================
    v61: new screen (KJ's design page of 2026-12-20), command values, link and stop rules as in v60 */
-const APP_VER   = 'v69';
+const APP_VER   = 'v70';
 const TX_HZ     = 30.0;
 
 const WALK_UP   = 0.17;    // walk, seconds for 0 -> base MAX while held
@@ -877,7 +878,8 @@ function render(){
   // v69 (KJ): charge instead of the voltage, with the minutes left; the voltage only when the robot sends no charge
   const low = telBat >= 0 ? telBat <= BAT_WARN : telV > 0 && telV < VBAT_WARN;
   style('dot', 'background', go ? 'var(--cyan)' : dead);
-  text('status', telBat >= 0 ? telBat + '%' + (telMin < 0 ? '' : ' · ' + (telMin > 99 ? '99분+' : telMin + '분')) : telV > 0 ? telV.toFixed(1) + 'V' : '--%');
+  text('status', telBat >= 0 ? telBat + '%' : telV > 0 ? telV.toFixed(1) + 'V' : '--%');
+  text('batMin', telBat < 0 || telMin < 0 ? '' : telMin > 99 ? '99분+' : telMin + '분');   // v70 (KJ): small and pale under the charge
   style('status', 'color', low ? orange : connected ? ink : dead);
   text('pageVer', APP_VER);                       // v66 (KJ): always shown, also without a connection
   paint('walk', walk ? (go ? ink : faint) : raised, go ? (walk ? ground : muted) : dead);
