@@ -129,7 +129,7 @@ svg{position:absolute;pointer-events:none;overflow:visible}
 <script>
 /* ==================== config ====================
    v61: new screen (KJ's design page of 2026-12-20), command values, link and stop rules as in v60 */
-const APP_VER   = 'v66';
+const APP_VER   = 'v67';
 const TX_HZ     = 30.0;
 
 const WALK_UP   = 0.17;    // walk, seconds for 0 -> base MAX while held
@@ -763,6 +763,12 @@ function curErr(){
   return restarting() ? 0 : telErr;
 }
 const held = e => e === 5 || e === 6 || (e === 2 && what.code === 2 && what.refused);   // refused start: the legs keep their power
+// v67 (KJ: the robot stopped and nothing said why): who stopped it, from the stop line of the Pi. RL62 names the source;
+// up to RL61 'button' was either of the two
+function stopWhy(){
+  const g = !what.code && /^stopped: (body button|controller|button)/.exec(what.text);
+  return !g ? '' : g[1] === 'controller' ? '조종기 정지로 멈췄습니다' : g[1] === 'button' ? '정지 버튼으로 멈췄습니다' : '몸통 버튼 신호로 멈췄습니다';
+}
 function mainBtn(){                      // {act, label, word, hint}; act '' = shown grey, no label = no button
   if (!connected) return linking ? {act: '', label: lost ? '다시 연결' : '연결', word: '연결 중', hint: ''}
                                  : {act: 'connect', label: lost ? '다시 연결' : '연결', word: '연결 안 됨', hint: linkMsg};
@@ -773,7 +779,7 @@ function mainBtn(){                      // {act, label, word, hint}; act '' = s
   if (e === 1) return {act: '', label: ''};
   if (e === 7 || e === 8) return unlink;
   if (robotStopped()) return asked('home') ? {act: 'home', label: '호밍 시작', word: held(e) ? '힘이 들어간 채 재시작됩니다' : '로봇 코드가 재시작됩니다'}
-                                           : {act: 'home', label: '호밍', word: '정지됨', hint: ''};
+                                           : {act: 'home', label: '호밍', word: '정지됨', hint: stopWhy()};
   if (e) return since(phaseT) < 2000 ? {act: '', label: '호밍', word: ''} : unlink;
   if (phaseIs(0)) return {...unlink, word: '시작 중', hint: '멈추면 몸통 버튼'};
   return unlink;
