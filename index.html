@@ -31,6 +31,7 @@ svg{position:absolute;pointer-events:none;overflow:visible}
 .cut{clip-path:polygon(24px 0,100% 0,100% calc(100% - 24px),calc(100% - 24px) 100%,0 100%,0 24px)}
 #link{left:24px;top:12px;height:44px;display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700}
 #dot{width:10px;height:10px}
+#pageVer{font-size:14px;font-weight:600;color:var(--muted)}
 #modes{left:357px;top:12px;width:200px;height:44px;display:grid;grid-template-columns:1fr 1fr}
 #stop{right:24px;top:12px;width:180px;height:44px;font-size:18px;clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px)}
 #stop.go{filter:brightness(1.4)}
@@ -86,7 +87,7 @@ svg{position:absolute;pointer-events:none;overflow:visible}
 <body>
 <div id="safe"></div>
 <div id="stage">
-<div id="link" class="tech"><span id="dot"></span><span id="status"></span></div>
+<div id="link" class="tech"><span id="dot"></span><span id="status"></span><span id="pageVer"></span></div>
 <div id="modes"><button type="button" id="walk" data-act="walk">보행</button><button type="button" id="tilt" data-act="tilt">틸트</button></div>
 <button type="button" id="stop" data-act="stop">정지</button>
 
@@ -128,7 +129,7 @@ svg{position:absolute;pointer-events:none;overflow:visible}
 <script>
 /* ==================== config ====================
    v61: new screen (KJ's design page of 2026-12-20), command values, link and stop rules as in v60 */
-const APP_VER   = 'v65';
+const APP_VER   = 'v66';
 const TX_HZ     = 30.0;
 
 const WALK_UP   = 0.17;    // walk, seconds for 0 -> base MAX while held
@@ -862,6 +863,7 @@ function render(){
   style('dot', 'background', go ? 'var(--cyan)' : dead);
   text('status', (telBat >= 0 ? telBat + '% ' : '') + volt);
   style('status', 'color', low ? orange : connected ? ink : dead);
+  text('pageVer', APP_VER);                       // v66 (KJ): always shown, also without a connection
   paint('walk', walk ? (go ? ink : faint) : raised, go ? (walk ? ground : muted) : dead);
   paint('tilt', walk ? raised : (go ? ink : faint), go ? (walk ? muted : ground) : dead);
   const deaf = !connected || stopIgnored(), arm = since(stopArmT) <= STOP_DBL_MS;
