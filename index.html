@@ -129,7 +129,7 @@ svg{position:absolute;pointer-events:none;overflow:visible}
 <script>
 /* ==================== config ====================
    v61: new screen (KJ's design page of 2026-12-20), command values, link and stop rules as in v60 */
-const APP_VER   = 'v68';
+const APP_VER   = 'v69';
 const TX_HZ     = 30.0;
 
 const WALK_UP   = 0.17;    // walk, seconds for 0 -> base MAX while held
@@ -168,6 +168,8 @@ let linking = false, linkMsg = '', lost = false;     // lost: the link broke whi
 let odoVx = 0, odoVy = 0, odoT = -1e9, telBuf = '';   // leg odometry from the Pi (RL21 telemetry)
 let telErr = 0, telBat = -1, telT = -1e9;            // status line from the Pi (RL30): error code, battery % (-1 unknown)
 let telV = -1;                                        // battery voltage [V] from the status line (RL31), -1 unknown
+const BAT_WARN = 20;                                   // %, charge text orange at or below this (0 % = 20.5 V, the Pi stops at 20.0 V)
+let telBatT = -1e9, telMin = -1;                      // time of the last charge value, minutes left (Pi RL64), -1 unknown
 const VBAT_WARN = 20.5;                               // V, battery text orange below this (Pi stops at VBAT_CUT 20.0)
 let telHeat = -1;                                     // worst drive's heat estimate in % of its high level (RL33; all drives RL49), -1 unknown
 let telStall = -1;                                    // worst drive's stall estimate in % of its warning level (RL49), -1 unknown
@@ -239,7 +241,7 @@ const TXC = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';   // notify: lines from the 
    <E,code,text*CS>            stop / error event with the reason text (RL28, RL29)
    <W,code,text*CS>            warning, the robot keeps going (RL53)
    <O,vx_mm,vy_mm*CS>          older odometry line (RL21-RL29)
-   <P,phase,nums*CS>           program phase twice a second (RL46): 0 start-up (homing, stand-up), 1 running,
+   <P,phase,nums,bat,min*CS>   (bat, min: since RL64, charge % with 0 = 20.5 V and minutes left, -1 unknown) program phase twice a second (RL46): 0 start-up (homing, stand-up), 1 running,
                                2 stopped (damping, waiting for the homing button), 3 ready (RL54: start refused for
                                the tilt; the legs hold the robot, the start button or the stop leaves it);
                                nums = 2: error numbers of RL54, missing = the numbers up to RL53.
@@ -455,7 +457,8 @@ function onTel(ev){
       const e = statusCode(parseInt(p[1], 10) || 0), b = parseInt(p[2], 10);
       if (e && e !== telErr){ setWhat(e, '', []); buzz(); }            // no E line seen: title only
       if (e === 7) checkT = now;
-      telErr = e; telBat = isNaN(b) ? -1 : b; telT = now;
+      telErr = e; telT = now;
+      if (b >= 0){ telBat = b; telBatT = now; } else if (now - telBatT > 3000) telBat = -1;   // stop lines carry no charge
       odoVx = parseInt(p[3], 10) / 1000; odoVy = parseInt(p[4], 10) / 1000;
       odoT = now;
       if (p.length >= 6){ const cv = parseInt(p[5], 10); if (!isNaN(cv) && cv > 0) telV = cv / 100; }
@@ -468,6 +471,10 @@ function onTel(ev){
       const was = phase;
       phase = parseInt(p[1], 10); phaseT = now;
       newNums = p[2] === '2';
+      if (p.length >= 5){                                              // Pi RL64: charge % and minutes left, in every phase
+        const b = parseInt(p[3], 10), mi = parseInt(p[4], 10);
+        telBat = b >= 0 ? b : -1; telMin = mi >= 0 ? mi : -1; telBatT = now;
+      }
       // errors the new phase has left behind (normally an E0 line has already cleared them)
       if (was === 3 && phase === 1) telErr = 0;                        // started: the refusal is over
       if (phase === 0 && telErr !== 8) telErr = 0;                     // start-up goes on: only a failed scan stays
@@ -532,7 +539,7 @@ function onDrop(){
   phase = -1; phaseT = -1e9; stopEvT = -1e9; checkT = -1e9; homeT = -1e9;
   badList = null; lastRaw = -1; newNums = false;
   okTimersOff();
-  telErr = 0; telV = -1; telBat = -1; telHeat = -1; telStall = -1; odoT = -1e9; telT = -1e9;
+  telErr = 0; telV = -1; telBat = -1; telMin = -1; telBatT = -1e9; telHeat = -1; telStall = -1; odoT = -1e9; telT = -1e9;
   gate(); sitOff(); render();
 }
 function disconnect(){
@@ -867,9 +874,10 @@ function render(){
         orange = 'var(--orange)', faint = 'var(--faint)', dead = 'var(--border)', red = 'var(--red)';
   const walk = S.m === 0, go = running(), can = live(), bo = boost && walk && go;
   // top row
-  const volt = telV > 0 ? telV.toFixed(1) + 'V' : '--V', low = telV > 0 && telV < VBAT_WARN;
+  // v69 (KJ): charge instead of the voltage, with the minutes left; the voltage only when the robot sends no charge
+  const low = telBat >= 0 ? telBat <= BAT_WARN : telV > 0 && telV < VBAT_WARN;
   style('dot', 'background', go ? 'var(--cyan)' : dead);
-  text('status', (telBat >= 0 ? telBat + '% ' : '') + volt);
+  text('status', telBat >= 0 ? telBat + '%' + (telMin < 0 ? '' : ' · ' + (telMin > 99 ? '99분+' : telMin + '분')) : telV > 0 ? telV.toFixed(1) + 'V' : '--%');
   style('status', 'color', low ? orange : connected ? ink : dead);
   text('pageVer', APP_VER);                       // v66 (KJ): always shown, also without a connection
   paint('walk', walk ? (go ? ink : faint) : raised, go ? (walk ? ground : muted) : dead);
