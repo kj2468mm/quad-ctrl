@@ -130,7 +130,7 @@ svg{position:absolute;pointer-events:none;overflow:visible}
 <script>
 /* ==================== config ====================
    v61: new screen (KJ's design page of 2026-12-20), command values, link and stop rules as in v60 */
-const APP_VER   = 'v71';
+const APP_VER   = 'v72';
 const TX_HZ     = 30.0;
 
 const WALK_UP   = 0.17;    // walk, seconds for 0 -> base MAX while held
@@ -967,7 +967,7 @@ function render(){
       }));
     text('heat', '발열 ' + (telHeat >= 0 ? telHeat + '%' : '--')); style('heat', 'color', level(telHeat, HEAT_WARN_PCT));
     text('stall', '정지 과부하 ' + (telStall >= 0 ? telStall + '%' : '--')); style('stall', 'color', level(telStall, STALL_WARN_PCT));
-    text('volt', volt); style('volt', 'color', low ? orange : '');
+    text('volt', telV > 0 ? telV.toFixed(1) + ' V' : '-- V'); style('volt', 'color', low ? orange : '');
     text('ver', APP_VER + (txErr ? ' · 전송 오류 ' + txErr : ''));
   }
 }
