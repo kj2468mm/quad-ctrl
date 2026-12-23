@@ -130,7 +130,7 @@ svg{position:absolute;pointer-events:none;overflow:visible}
 <script>
 /* ==================== config ====================
    v61: new screen (KJ's design page of 2026-12-20), command values, link and stop rules as in v60 */
-const APP_VER   = 'v72';
+const APP_VER   = 'v73';
 const TX_HZ     = 30.0;
 
 const WALK_UP   = 0.17;    // walk, seconds for 0 -> base MAX while held
@@ -797,7 +797,7 @@ function mainBtn(){                      // {act, label, word, hint}; act '' = s
 }
 function errWhat(e){
   if (e === 'LOST') return '로봇은 힘을 준 채 서 있습니다. 폰으로는 멈출 수 없습니다';
-  if (e === 1) return (telV > 0 ? telV.toFixed(1) + ' V · ' : '') + '20 V 아래에서 멈춥니다';
+  if (e === 1) return (telV > 0 ? telV.toFixed(1) + ' V · ' : '') + (telBat >= 0 ? '잔량 0 %에서 멈춥니다' : '20 V 아래에서 멈춥니다');   // v73: Pi RL67 stops at 0 %, without a gauge at 20 V
   const g = what.code === e ? /(?:gravity z|gz) (-?[\d.]+)/.exec(what.text) : null;
   const deg = g ? Math.round(Math.acos(clamp(-g[1], -1, 1)) * 180 / Math.PI) : null;
   if (e === 4) return deg === null ? '' : `몸이 ${deg}° 기울었습니다`;
