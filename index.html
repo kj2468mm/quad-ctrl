@@ -82,6 +82,9 @@ svg{position:absolute;pointer-events:none;overflow:visible}
 #warnCode{left:24px;top:16px;font-size:28px;line-height:32px;font-weight:700}
 #warnName{left:88px;top:9px}
 #warnWhat{left:88px;top:33px;font-size:14px;line-height:20px;font-weight:600}
+#warnTrend,#warnOther{left:88px;font-size:14px;line-height:20px;font-weight:600;white-space:nowrap}
+#warnTrend{top:57px}
+#warnOther{top:81px}
 #warn em{right:20px;top:20px;font-style:normal;font-size:14px}
 </style>
 </head>
@@ -108,7 +111,7 @@ svg{position:absolute;pointer-events:none;overflow:visible}
 
 <div id="bar"><span><span id="barText"></span><small id="barHint"></small></span><button type="button" id="home" data-act="main"></button></div>
 
-<button type="button" id="warn" data-act="shut"><span id="warnCode" class="tech"></span><span id="warnName"></span><span id="warnWhat"></span><em>닫기</em></button>
+<button type="button" id="warn" data-act="shut"><span id="warnCode" class="tech"></span><span id="warnName"></span><span id="warnWhat"></span><span id="warnTrend"></span><span id="warnOther"></span><em>닫기</em></button>
 
 <div id="err" class="cut" role="alert"><span id="errCode" class="tech"></span><span id="errName"></span><span id="errWhat"></span><button type="button" id="errList" data-act="more"></button>
 <svg id="map" aria-hidden="true" width="168" height="112" viewBox="0 0 168 112" style="right:24px;top:24px"><path d="M60 22L72 8H96L108 22V104H60Z" fill="none" stroke="#6b6b70" stroke-width="2"/><path id="mapAll" fill="#3a3a3d"/><path id="mapBad" fill="#D8382A"/></svg>
@@ -130,7 +133,7 @@ svg{position:absolute;pointer-events:none;overflow:visible}
 <script>
 /* ==================== config ====================
    v61: new screen (KJ's design page of 2026-12-20), command values, link and stop rules as in v60 */
-const APP_VER   = 'v74';
+const APP_VER   = 'v75';
 const TX_HZ     = 30.0;
 
 const WALK_UP   = 0.17;    // walk, seconds for 0 -> base MAX while held
@@ -431,14 +434,61 @@ const OK_TEXT = {3: ['정지 과부하 해결', '부하가 기준 아래로 내�
 const okTimers = {};
 function gapSeen(code = 4){ clearTimeout(okTimers[code]); okTimers[code] = setTimeout(() => gapCleared(code), GAP_OK_MS); }
 function gapCleared(code = 4){
-  clearTimeout(okTimers[code]); okTimers[code] = null;
+  clearTimeout(okTimers[code]); okTimers[code] = null; delete trend[code];
   if (!connected || since(telT) > 2500) return;                  // lines ended because the robot stopped / link lost
   if (warn && !warn.ok && warn.code !== code) return;            // another warning is up: do not cover it
   warn = {code, text: '', ok: true};
   clearTimeout(warnTimer); warnTimer = setTimeout(shutWarn, OK_MS);
   render();
 }
-function okTimersOff(){ for (const c in okTimers){ clearTimeout(okTimers[c]); okTimers[c] = null; } }
+function okTimersOff(){ for (const c in okTimers){ clearTimeout(okTimers[c]); okTimers[c] = null; } trend = {}; }
+// v75 (KJ: show how W3 / W4 develop, and by how much the angle gap or the current goes down). Values per code:
+// W4 = the angle in the resent line, one value every 10 s. W3 = the same line, and in between (once a second) the
+// stall % of the status line: it is (current / level)^2 of the worst drive, so current = level * sqrt(% / 100).
+// "change" = last value against the one about 10 s older; "first" = value when this warning began on this joint.
+const STALL_A = {roll: 4.5, hip: 6, knee: 6};                    // A, = STALL_I on the Pi (rl_ctrl.py)
+const TREND_MS = 9000, TREND_MIN_MS = 3000, TREND_FLAT = {3: 0.1, 4: 0.3};      // smaller changes (A, deg) = "no change"
+let trend = {};                                                  // code -> {id, kind, first, hist: [[time, value]], seen}
+function trendPut(r, now, v){
+  r.hist.push([now, v]);
+  while (r.hist.length > 2 && now - r.hist[1][0] >= TREND_MS) r.hist.shift();       // keep one value >= 9 s old
+}
+function trendLine(code, txt, now){
+  const q = /(FL|FR|RL|RR)_(roll|hip|knee)\s+([\d.]+)\s*(A|deg)/.exec(txt);
+  if (!q) return;
+  const id = q[1] + '_' + q[2]; let r = trend[code];
+  if (!r || r.id !== id || now - r.seen > GAP_OK_MS) r = trend[code] = {id, kind: q[2], first: +q[3], hist: []};
+  r.seen = now;
+  if (code === 4 || !r.hist.length || telStall < 0) trendPut(r, now, +q[3]);
+}
+function trendLive(now){                                         // W3 between its lines
+  const r = trend[3];
+  if (!r || telStall < 0 || now - r.seen > GAP_OK_MS || now - r.hist[r.hist.length - 1][0] < 950) return;
+  trendPut(r, now, STALL_A[r.kind] * Math.sqrt(telStall / 100));
+}
+const JOINTS = ['FL', 'FR', 'RL', 'RR'].flatMap(l => ['roll', 'hip', 'knee'].map(k => l + '_' + k));
+const trendNow = code => { const r = trend[code]; return r ? r.hist[r.hist.length - 1][1] : null; };
+const trendVal = (code, v) => v.toFixed(1) + (code === 3 ? ' A' : '°');
+function trendOf(code){                                          // {dir -1 / 0 / 1, d, s} or null = no second value yet
+  const r = trend[code]; if (!r) return null;
+  const a = r.hist[0], b = r.hist[r.hist.length - 1], ms = b[0] - a[0];
+  if (ms < TREND_MIN_MS) return null;
+  const d = b[1] - a[1];
+  return {dir: Math.abs(d) < TREND_FLAT[code] ? 0 : Math.sign(d), d: Math.abs(d), s: Math.round(ms / 1000)};
+}
+function trendText(code){
+  const r = trend[code], t = trendOf(code);
+  if (!r) return '';
+  if (!t) return '변화 측정 중';
+  return (t.dir ? (t.dir < 0 ? '▼ ' : '▲ ') + t.s + '초 동안 ' + trendVal(code, t.d) + (t.dir < 0 ? ' 감소' : ' 증가') : '― ' + t.s + '초 동안 변화 없음')
+       + ' · 처음 ' + trendVal(code, r.first);
+}
+const trendColor = code => { const t = trendOf(code); return !t || !t.dir ? 'var(--muted)' : t.dir < 0 ? 'var(--green)' : 'var(--orange)'; };
+// the other one of W3 / W4 when both hold: the Pi sends them one after the other, the bar shows the last
+function trendOther(code){
+  const o = code === 3 ? 4 : 3, r = trend[o];
+  return (code === 3 || code === 4) && r && okTimers[o] != null && performance.now() - r.seen < GAP_OK_MS ? o : 0;
+}
 
 let bodyLast = '', bodyLastT = -1e9;
 function onTel(ev){
@@ -466,6 +516,7 @@ function onTel(ev){
       if (p.length >= 6){ const cv = parseInt(p[5], 10); if (!isNaN(cv) && cv > 0) telV = cv / 100; }
       if (p.length >= 7){ const hp = parseInt(p[6], 10); telHeat = isNaN(hp) ? -1 : hp; }
       if (p.length >= 8){ const sv = parseInt(p[7], 10); telStall = isNaN(sv) ? -1 : sv; } else telStall = -1;
+      trendLive(now);
     } else if (p[0] === 'O' && p.length >= 3){
       odoVx = parseInt(p[1], 10) / 1000; odoVy = parseInt(p[2], 10) / 1000;
       odoT = now;
@@ -485,7 +536,7 @@ function onTel(ev){
       const raw = parseInt(p[1], 10) || 0, txt = p.slice(2).join(',');
       const [e, isWarn] = p[0] === 'W' ? [raw, true] : errCode(raw, txt);
       const again = body === bodyLast && now - bodyLastT <= 3000;      // the Pi sends each error line 3 times
-      if (isWarn){ if (OK_TEXT[e]) gapSeen(e); if (!again) showWarn(e, txt); }
+      if (isWarn){ if (OK_TEXT[e]){ gapSeen(e); if (!again) trendLine(e, txt, now); } if (!again) showWarn(e, txt); }
       else {
         lastRaw = raw; lastCode = e;
         if (!(e > 1 && badLine(e, txt))){
@@ -765,7 +816,8 @@ function warnWhat(code, text){           // "stall 0x018 FR_roll 5.6 A not movin
   const q = /(FL|FR|RL|RR)_(roll|hip|knee)\s+([\d.]+)\s*(A|deg)/.exec(text);
   if (!q || code === 5) return hint;
   const i = ['FL', 'FR', 'RL', 'RR'].indexOf(q[1]) * 3 + ['roll', 'hip', 'knee'].indexOf(q[2]);
-  return joint(i) + ' ' + (q[4] === 'A' ? q[3] + ' A' : Math.round(+q[3]) + (code === 6 ? '° 차이' : '° 벌어짐')) + ' · ' + hint;
+  const v = trendNow(code) ?? +q[3];     // W3: goes on between the lines
+  return joint(i) + ' ' + (q[4] === 'A' ? v.toFixed(1) + ' A' : code === 6 ? Math.round(v) + '° 차이' : v.toFixed(1) + '° 벌어짐') + ' · ' + hint;
 }
 // which error screen: 'LOST', 1 .. 8 or 0
 function curErr(){
@@ -953,6 +1005,12 @@ function render(){
     text('warnCode', 'W' + warn.code);
     text('warnName', good ? OK_TEXT[warn.code][0] : WARN[warn.code] ? WARN[warn.code][0] : '경고');
     text('warnWhat', good ? OK_TEXT[warn.code][1] : warnWhat(warn.code, warn.text));
+    const line3 = good ? '' : trendText(warn.code), o = line3 ? trendOther(warn.code) : 0;
+    text('warnTrend', line3); style('warnTrend', 'color', line3 ? trendColor(warn.code) : '');
+    text('warnOther', o ? 'W' + o + ' ' + joint(JOINTS.indexOf(trend[o].id)) + ' ' + trendVal(o, trendNow(o)) + (o === 4 ? ' 벌어짐' : '')
+                        + (trendOf(o) && trendOf(o).dir ? (trendOf(o).dir < 0 ? ' · ▼ ' : ' · ▲ ') + trendVal(o, trendOf(o).d) : '') : '');
+    style('warnOther', 'color', o ? trendColor(o) : '');
+    style('warn', 'height', o ? '112px' : line3 ? '88px' : '');
   }
   // menu
   hide('menu', !menu);
