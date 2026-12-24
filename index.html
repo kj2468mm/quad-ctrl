@@ -133,7 +133,7 @@ svg{position:absolute;pointer-events:none;overflow:visible}
 <script>
 /* ==================== config ====================
    v61: new screen (KJ's design page of 2026-12-20), command values, link and stop rules as in v60 */
-const APP_VER   = 'v75';
+const APP_VER   = 'v76';
 const TX_HZ     = 30.0;
 
 const WALK_UP   = 0.17;    // walk, seconds for 0 -> base MAX while held
@@ -178,6 +178,7 @@ let telBatT = -1e9, telMin = -1;                      // time of the last charge
 const VBAT_WARN = 20.5;                               // V, battery text orange below this (Pi stops at VBAT_CUT 20.0)
 let telHeat = -1;                                     // worst drive's heat estimate in % of its high level (RL33; all drives RL49), -1 unknown
 let telStall = -1;                                    // worst drive's stall estimate in % of its warning level (RL49), -1 unknown
+let telGap = -1;                                      // deg, angle gap of the joint in the W4 warning while it holds (RL69), -1 = none / older Pi
 const STALL_WARN_PCT = 60;                            // shown orange from here, red at 100 (= warning W3)
 const HEAT_WARN_PCT = 59;                             // = (HEAT_I_WARN / HEAT_I_HIGH)^2 = (10 / 13)^2 on the Pi
 let txBusy = false, txPend = false, lastStr = '';
@@ -443,8 +444,9 @@ function gapCleared(code = 4){
 }
 function okTimersOff(){ for (const c in okTimers){ clearTimeout(okTimers[c]); okTimers[c] = null; } trend = {}; }
 // v75 (KJ: show how W3 / W4 develop, and by how much the angle gap or the current goes down). Values per code:
-// W4 = the angle in the resent line, one value every 10 s. W3 = the same line, and in between (once a second) the
-// stall % of the status line: it is (current / level)^2 of the worst drive, so current = level * sqrt(% / 100).
+// the resent line every 10 s, and in between (once a second) the status line. W3: its stall % is (current / level)^2 of
+// the worst drive, so current = level * sqrt(% / 100). W4 (v76): its 9th field, angle gap of the warned joint (Pi RL69;
+// with an older Pi only the resent lines).
 // "change" = last value against the one about 10 s older; "first" = value when this warning began on this joint.
 const STALL_A = {roll: 4.5, hip: 6, knee: 6};                    // A, = STALL_I on the Pi (rl_ctrl.py)
 const TREND_MS = 9000, TREND_MIN_MS = 3000, TREND_FLAT = {3: 0.1, 4: 0.3};      // smaller changes (A, deg) = "no change"
@@ -459,12 +461,14 @@ function trendLine(code, txt, now){
   const id = q[1] + '_' + q[2]; let r = trend[code];
   if (!r || r.id !== id || now - r.seen > GAP_OK_MS) r = trend[code] = {id, kind: q[2], first: +q[3], hist: []};
   r.seen = now;
-  if (code === 4 || !r.hist.length || telStall < 0) trendPut(r, now, +q[3]);
+  if (!r.hist.length || (code === 4 ? telGap : telStall) < 0) trendPut(r, now, +q[3]);
 }
-function trendLive(now){                                         // W3 between its lines
-  const r = trend[3];
-  if (!r || telStall < 0 || now - r.seen > GAP_OK_MS || now - r.hist[r.hist.length - 1][0] < 950) return;
-  trendPut(r, now, STALL_A[r.kind] * Math.sqrt(telStall / 100));
+function trendLive(now){                                         // between the lines
+  for (const code of [3, 4]){
+    const r = trend[code], v = code === 4 ? telGap : telStall;
+    if (!r || v < 0 || now - r.seen > GAP_OK_MS || now - r.hist[r.hist.length - 1][0] < 950) continue;
+    trendPut(r, now, code === 4 ? v : STALL_A[r.kind] * Math.sqrt(v / 100));
+  }
 }
 const JOINTS = ['FL', 'FR', 'RL', 'RR'].flatMap(l => ['roll', 'hip', 'knee'].map(k => l + '_' + k));
 const trendNow = code => { const r = trend[code]; return r ? r.hist[r.hist.length - 1][1] : null; };
@@ -516,6 +520,7 @@ function onTel(ev){
       if (p.length >= 6){ const cv = parseInt(p[5], 10); if (!isNaN(cv) && cv > 0) telV = cv / 100; }
       if (p.length >= 7){ const hp = parseInt(p[6], 10); telHeat = isNaN(hp) ? -1 : hp; }
       if (p.length >= 8){ const sv = parseInt(p[7], 10); telStall = isNaN(sv) ? -1 : sv; } else telStall = -1;
+      const gv = p.length >= 9 ? parseInt(p[8], 10) : NaN; telGap = gv >= 0 ? gv / 10 : -1;
       trendLive(now);
     } else if (p[0] === 'O' && p.length >= 3){
       odoVx = parseInt(p[1], 10) / 1000; odoVy = parseInt(p[2], 10) / 1000;
@@ -592,7 +597,7 @@ function onDrop(){
   phase = -1; phaseT = -1e9; stopEvT = -1e9; checkT = -1e9; homeT = -1e9;
   badList = null; lastRaw = -1; newNums = false;
   okTimersOff();
-  telErr = 0; telV = -1; telBat = -1; telMin = -1; telBatT = -1e9; telHeat = -1; telStall = -1; odoT = -1e9; telT = -1e9;
+  telErr = 0; telV = -1; telBat = -1; telMin = -1; telBatT = -1e9; telHeat = -1; telStall = -1; telGap = -1; odoT = -1e9; telT = -1e9;
   gate(); sitOff(); render();
 }
 function disconnect(){
@@ -816,7 +821,7 @@ function warnWhat(code, text){           // "stall 0x018 FR_roll 5.6 A not movin
   const q = /(FL|FR|RL|RR)_(roll|hip|knee)\s+([\d.]+)\s*(A|deg)/.exec(text);
   if (!q || code === 5) return hint;
   const i = ['FL', 'FR', 'RL', 'RR'].indexOf(q[1]) * 3 + ['roll', 'hip', 'knee'].indexOf(q[2]);
-  const v = trendNow(code) ?? +q[3];     // W3: goes on between the lines
+  const v = trendNow(code) ?? +q[3];     // goes on between the lines
   return joint(i) + ' ' + (q[4] === 'A' ? v.toFixed(1) + ' A' : code === 6 ? Math.round(v) + '° 차이' : v.toFixed(1) + '° 벌어짐') + ' · ' + hint;
 }
 // which error screen: 'LOST', 1 .. 8 or 0
