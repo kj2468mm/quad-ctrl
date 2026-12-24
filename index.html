@@ -48,6 +48,7 @@ svg{position:absolute;pointer-events:none;overflow:visible}
 #note{right:12px;bottom:30px;max-width:260px;font-size:14px;line-height:20px;text-align:right;text-shadow:0 0 4px #000,0 0 10px #000}
 #big{left:20px;bottom:14px;font-size:44px;line-height:44px;font-weight:700;letter-spacing:-.02em;text-shadow:0 0 3px #000,0 1px 12px #000}
 #unit{font-size:16px;letter-spacing:0;margin-left:6px}
+#amps{position:absolute;left:2px;bottom:50px;font-size:16px;line-height:20px;font-weight:600;letter-spacing:0;white-space:nowrap}
 #bar{left:220px;top:72px;width:475px;height:64px;padding:0 12px 0 24px;display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--raised);clip-path:polygon(24px 0,100% 0,100% 100%,0 100%,0 24px)}
 #bar>span{min-width:0}
 #barHint{display:block;font-size:14px;line-height:20px;font-weight:600;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -106,7 +107,7 @@ svg{position:absolute;pointer-events:none;overflow:visible}
 <button type="button" id="rec" data-act="rec" aria-label="녹화"><span id="recTime"></span><span id="recDot"></span></button>
 <div id="feed"></div>
 <div id="note"></div>
-<div id="big" class="tech"><span id="num"></span><span id="unit"></span></div>
+<div id="big" class="tech"><span id="amps"></span><span id="num"></span><span id="unit"></span></div>
 </div>
 
 <div id="bar"><span><span id="barText"></span><small id="barHint"></small></span><button type="button" id="home" data-act="main"></button></div>
@@ -133,7 +134,7 @@ svg{position:absolute;pointer-events:none;overflow:visible}
 <script>
 /* ==================== config ====================
    v61: new screen (KJ's design page of 2026-12-20), command values, link and stop rules as in v60 */
-const APP_VER   = 'v76';
+const APP_VER   = 'v77';
 const TX_HZ     = 30.0;
 
 const WALK_UP   = 0.17;    // walk, seconds for 0 -> base MAX while held
@@ -175,10 +176,12 @@ let telErr = 0, telBat = -1, telT = -1e9;            // status line from the Pi 
 let telV = -1;                                        // battery voltage [V] from the status line (RL31), -1 unknown
 const BAT_WARN = 20;                                   // %, charge text orange at or below this (0 % = 20.5 V, the Pi stops at 20.0 V)
 let telBatT = -1e9, telMin = -1;                      // time of the last charge value, minutes left (Pi RL64), -1 unknown
+let telAmp = -1;                                      // A, battery current now (Pi RL70, phase line), -1 unknown / older Pi
 const VBAT_WARN = 20.5;                               // V, battery text orange below this (Pi stops at VBAT_CUT 20.0)
 let telHeat = -1;                                     // worst drive's heat estimate in % of its high level (RL33; all drives RL49), -1 unknown
 let telStall = -1;                                    // worst drive's stall estimate in % of its warning level (RL49), -1 unknown
 let telGap = -1;                                      // deg, angle gap of the joint in the W4 warning while it holds (RL69), -1 = none / older Pi
+let telSide = 0;                                      // its sign (RL70): 1 measured angle above the target, -1 below, 0 unknown / older Pi
 const STALL_WARN_PCT = 60;                            // shown orange from here, red at 100 (= warning W3)
 const HEAT_WARN_PCT = 59;                             // = (HEAT_I_WARN / HEAT_I_HIGH)^2 = (10 / 13)^2 on the Pi
 let txBusy = false, txPend = false, lastStr = '';
@@ -247,7 +250,7 @@ const TXC = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';   // notify: lines from the 
    <E,code,text*CS>            stop / error event with the reason text (RL28, RL29)
    <W,code,text*CS>            warning, the robot keeps going (RL53)
    <O,vx_mm,vy_mm*CS>          older odometry line (RL21-RL29)
-   <P,phase,nums,bat,min*CS>   (bat, min: since RL64, charge % with 0 = 20.5 V and minutes left, -1 unknown) program phase twice a second (RL46): 0 start-up (homing, stand-up), 1 running,
+   <P,phase,nums,bat,min,amp*CS>   (amp: since RL70, battery current in 0.1 A, -1 unknown; bat, min: since RL64, charge % with 0 = 20.5 V and minutes left, -1 unknown) program phase twice a second (RL46): 0 start-up (homing, stand-up), 1 running,
                                2 stopped (damping, waiting for the homing button), 3 ready (RL54: start refused for
                                the tilt; the legs hold the robot, the start button or the stop leaves it);
                                nums = 2: error numbers of RL54, missing = the numbers up to RL53.
@@ -459,20 +462,24 @@ function trendLine(code, txt, now){
   const q = /(FL|FR|RL|RR)_(roll|hip|knee)\s+([\d.]+)\s*(A|deg)/.exec(txt);
   if (!q) return;
   const id = q[1] + '_' + q[2]; let r = trend[code];
-  if (!r || r.id !== id || now - r.seen > GAP_OK_MS) r = trend[code] = {id, kind: q[2], first: +q[3], hist: []};
+  const side = code !== 4 ? 0 : /above target/.test(txt) ? 1 : /below target/.test(txt) ? -1 : 0;        // v77 (KJ): W4 with its sign (Pi RL70)
+  if (!r || r.id !== id || now - r.seen > GAP_OK_MS) r = trend[code] = {id, kind: q[2], first: +q[3], firstSide: side, hist: []};
   r.seen = now;
+  if (side) r.side = side;
   if (!r.hist.length || (code === 4 ? telGap : telStall) < 0) trendPut(r, now, +q[3]);
 }
 function trendLive(now){                                         // between the lines
   for (const code of [3, 4]){
     const r = trend[code], v = code === 4 ? telGap : telStall;
     if (!r || v < 0 || now - r.seen > GAP_OK_MS || now - r.hist[r.hist.length - 1][0] < 950) continue;
+    if (code === 4 && telSide) r.side = telSide;
     trendPut(r, now, code === 4 ? v : STALL_A[r.kind] * Math.sqrt(v / 100));
   }
 }
 const JOINTS = ['FL', 'FR', 'RL', 'RR'].flatMap(l => ['roll', 'hip', 'knee'].map(k => l + '_' + k));
 const trendNow = code => { const r = trend[code]; return r ? r.hist[r.hist.length - 1][1] : null; };
-const trendVal = (code, v) => v.toFixed(1) + (code === 3 ? ' A' : '°');
+const signOf = s => s > 0 ? '+' : s < 0 ? '−' : '';               // + = measured angle above the target; the changes are of the amount
+const trendVal = (code, v, side = 0) => signOf(side) + v.toFixed(1) + (code === 3 ? ' A' : '°');
 function trendOf(code){                                          // {dir -1 / 0 / 1, d, s} or null = no second value yet
   const r = trend[code]; if (!r) return null;
   const a = r.hist[0], b = r.hist[r.hist.length - 1], ms = b[0] - a[0];
@@ -485,7 +492,7 @@ function trendText(code){
   if (!r) return '';
   if (!t) return '변화 측정 중';
   return (t.dir ? (t.dir < 0 ? '▼ ' : '▲ ') + t.s + '초 동안 ' + trendVal(code, t.d) + (t.dir < 0 ? ' 감소' : ' 증가') : '― ' + t.s + '초 동안 변화 없음')
-       + ' · 처음 ' + trendVal(code, r.first);
+       + ' · 처음 ' + trendVal(code, r.first, r.firstSide);
 }
 const trendColor = code => { const t = trendOf(code); return !t || !t.dir ? 'var(--muted)' : t.dir < 0 ? 'var(--green)' : 'var(--orange)'; };
 // the other one of W3 / W4 when both hold: the Pi sends them one after the other, the bar shows the last
@@ -521,6 +528,7 @@ function onTel(ev){
       if (p.length >= 7){ const hp = parseInt(p[6], 10); telHeat = isNaN(hp) ? -1 : hp; }
       if (p.length >= 8){ const sv = parseInt(p[7], 10); telStall = isNaN(sv) ? -1 : sv; } else telStall = -1;
       const gv = p.length >= 9 ? parseInt(p[8], 10) : NaN; telGap = gv >= 0 ? gv / 10 : -1;
+      telSide = telGap >= 0 && p.length >= 10 ? Math.sign(parseInt(p[9], 10) || 0) : 0;
       trendLive(now);
     } else if (p[0] === 'O' && p.length >= 3){
       odoVx = parseInt(p[1], 10) / 1000; odoVy = parseInt(p[2], 10) / 1000;
@@ -532,6 +540,7 @@ function onTel(ev){
       if (p.length >= 5){                                              // Pi RL64: charge % and minutes left, in every phase
         const b = parseInt(p[3], 10), mi = parseInt(p[4], 10);
         telBat = b >= 0 ? b : -1; telMin = mi >= 0 ? mi : -1; telBatT = now;
+        const am = p.length >= 6 ? parseInt(p[5], 10) : NaN; telAmp = am >= 0 ? am / 10 : -1;
       }
       // errors the new phase has left behind (normally an E0 line has already cleared them)
       if (was === 3 && phase === 1) telErr = 0;                        // started: the refusal is over
@@ -597,7 +606,7 @@ function onDrop(){
   phase = -1; phaseT = -1e9; stopEvT = -1e9; checkT = -1e9; homeT = -1e9;
   badList = null; lastRaw = -1; newNums = false;
   okTimersOff();
-  telErr = 0; telV = -1; telBat = -1; telMin = -1; telBatT = -1e9; telHeat = -1; telStall = -1; telGap = -1; odoT = -1e9; telT = -1e9;
+  telErr = 0; telV = -1; telBat = -1; telMin = -1; telAmp = -1; telBatT = -1e9; telHeat = -1; telStall = -1; telGap = -1; telSide = 0; odoT = -1e9; telT = -1e9;
   gate(); sitOff(); render();
 }
 function disconnect(){
@@ -822,7 +831,7 @@ function warnWhat(code, text){           // "stall 0x018 FR_roll 5.6 A not movin
   if (!q || code === 5) return hint;
   const i = ['FL', 'FR', 'RL', 'RR'].indexOf(q[1]) * 3 + ['roll', 'hip', 'knee'].indexOf(q[2]);
   const v = trendNow(code) ?? +q[3];     // goes on between the lines
-  return joint(i) + ' ' + (q[4] === 'A' ? v.toFixed(1) + ' A' : code === 6 ? Math.round(v) + '° 차이' : v.toFixed(1) + '° 벌어짐') + ' · ' + hint;
+  return joint(i) + ' ' + (q[4] === 'A' ? v.toFixed(1) + ' A' : code === 6 ? Math.round(v) + '° 차이' : trendVal(4, v, trend[4] ? trend[4].side : 0) + ' 벌어짐') + ' · ' + hint;
 }
 // which error screen: 'LOST', 1 .. 8 or 0
 function curErr(){
@@ -911,6 +920,7 @@ function drawKnobs(a, b, r){
   }
   // measured speed (leg odometry on the Pi) while lines arrive; height command in tilt mode
   const h = S.h / 10;
+  text('amps', connected && telAmp >= 0 && since(telBatT) < 3000 ? telAmp.toFixed(1) + ' A' : '');         // v77 (KJ): current above the speed
   text('num', S.m === 0 ? (connected && since(odoT) < 1500 ? Math.hypot(odoVx, odoVy).toFixed(2) : '--')
                         : (h > 0 ? '+' : h < 0 ? '−' : '') + Math.abs(h).toFixed(1));
 }
@@ -1012,7 +1022,7 @@ function render(){
     text('warnWhat', good ? OK_TEXT[warn.code][1] : warnWhat(warn.code, warn.text));
     const line3 = good ? '' : trendText(warn.code), o = line3 ? trendOther(warn.code) : 0;
     text('warnTrend', line3); style('warnTrend', 'color', line3 ? trendColor(warn.code) : '');
-    text('warnOther', o ? 'W' + o + ' ' + joint(JOINTS.indexOf(trend[o].id)) + ' ' + trendVal(o, trendNow(o)) + (o === 4 ? ' 벌어짐' : '')
+    text('warnOther', o ? 'W' + o + ' ' + joint(JOINTS.indexOf(trend[o].id)) + ' ' + trendVal(o, trendNow(o), trend[o].side) + (o === 4 ? ' 벌어짐' : '')
                         + (trendOf(o) && trendOf(o).dir ? (trendOf(o).dir < 0 ? ' · ▼ ' : ' · ▲ ') + trendVal(o, trendOf(o).d) : '') : '');
     style('warnOther', 'color', o ? trendColor(o) : '');
     style('warn', 'height', o ? '112px' : line3 ? '88px' : '');
