@@ -134,7 +134,7 @@ svg{position:absolute;pointer-events:none;overflow:visible}
 <script>
 /* ==================== config ====================
    v61: new screen (KJ's design page of 2026-12-20), command values, link and stop rules as in v60 */
-const APP_VER   = 'v77';
+const APP_VER   = 'v78';
 const TX_HZ     = 30.0;
 
 const WALK_UP   = 0.17;    // walk, seconds for 0 -> base MAX while held
@@ -254,8 +254,9 @@ const TXC = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';   // notify: lines from the 
                                2 stopped (damping, waiting for the homing button), 3 ready (RL54: start refused for
                                the tilt; the legs hold the robot, the start button or the stop leaves it);
                                nums = 2: error numbers of RL54, missing = the numbers up to RL53.
-                               NOT sent during the start-up check (E7): the Pi starts the phase lines and its reading of
-                               controller lines only after that check
+                               4 motor drives rebooting, 5 start-up check (both Pi RL71). Up to RL70 no phase line came
+                               during the check (E7) and the Pi read no controller lines then.
+                               7th field 1 (RL71): the robot takes the drive reboot code (a = 10)
    E2 / E3 / E6 / E7 / E8 since RL54: one line per failing part, "k/N 0x013 no answer", "k/N roll 0x019 err axis 0x40 motor 0x8",
    "k/N imu no data acc" (in front: "scan " E8, "drive fault " E2, "sensor data missing " E3, "refused: ..." a refused
    start), E7 / E8 again every round, the others three rounds */
@@ -280,7 +281,8 @@ function statusCode(raw){
 let phase = -1, phaseT = -1e9;          // last phase line
 let stopEvT = -1e9;                     // older Pi code (no P line): time of the last stop event line
 let checkT = -1e9;                      // last E7 line
-let homeT = -1e9;                       // homing code sent
+let homeT = -1e9;                       // homing code sent, or last line of a drive reboot
+let canReboot = false;                  // v78: this Pi code takes a = 10 (RL71)
 const since = t => performance.now() - t;
 const phaseIs = n => connected && phase === n && since(phaseT) < 2000;
 
@@ -301,10 +303,10 @@ const robotReady = () => phaseIs(3);
 /* Stop button off (KJ) only where the robot does not act on it, and only while that state is certain; in doubt it stays on:
    E6 start refused, no IMU / encoder frames: fresh "stopped" phase lines;
    E7 start-up check: E7 lines keep coming (a round over 12 dead drives takes up to ~5 s) and no phase line since - the
-   first phase line means the check is over and the robot reads the controller again. */
+   first phase line means the check is over and the robot reads the controller again. Pi RL71 says it itself: phases 4, 5. */
 const CHECK_FRESH_MS = 6000;
 const checking = () => telErr === 7 && since(checkT) < CHECK_FRESH_MS && phaseT < checkT;
-const stopIgnored = () => connected && ((telErr === 6 && phaseIs(2)) || checking());
+const stopIgnored = () => connected && ((telErr === 6 && phaseIs(2)) || phaseIs(4) || phaseIs(5) || checking());
 /* after the homing code the Pi program starts again: no lines for some seconds */
 function restarting(){
   const d = since(homeT);
@@ -542,6 +544,9 @@ function onTel(ev){
         telBat = b >= 0 ? b : -1; telMin = mi >= 0 ? mi : -1; telBatT = now;
         const am = p.length >= 6 ? parseInt(p[5], 10) : NaN; telAmp = am >= 0 ? am / 10 : -1;
       }
+      canReboot = p[6] === '1';
+      if (phase === 4){ telErr = 0; homeT = now; }                     // after the reboot the program starts again, as after homing
+      if (phase === 5 && telErr !== 7) telErr = 0;
       // errors the new phase has left behind (normally an E0 line has already cleared them)
       if (was === 3 && phase === 1) telErr = 0;                        // started: the refusal is over
       if (phase === 0 && telErr !== 8) telErr = 0;                     // start-up goes on: only a failed scan stays
@@ -604,7 +609,7 @@ function onDrop(){
   if (lost) buzz();
   connected = false; rxc = null; txc = null; telBuf = '';
   phase = -1; phaseT = -1e9; stopEvT = -1e9; checkT = -1e9; homeT = -1e9;
-  badList = null; lastRaw = -1; newNums = false;
+  badList = null; lastRaw = -1; newNums = false; canReboot = false;
   okTimersOff();
   telErr = 0; telV = -1; telBat = -1; telMin = -1; telAmp = -1; telBatT = -1e9; telHeat = -1; telStall = -1; telGap = -1; telSide = 0; odoT = -1e9; telT = -1e9;
   gate(); sitOff(); render();
@@ -720,8 +725,10 @@ function gate(){
                  otherwise it answers "homing refused" (W5). Offered only while the robot is stopped (robotStopped()).
    start  a = 7: (Pi RL54) only after a start that was refused for the tilt (phase 3). No homing: the start checks
                  run again and the policy starts.
+   reboot a = 10: (v78, Pi RL71, KJ) restarts all 12 motor drives, then the Pi program (check, beep, homing). Offered on the
+                 motor error screens E2, E7, E8 in place of homing / disconnect.
    The code is repeated every 100 ms while the pulse lasts (the Pi wants one stop line, three homing / start lines). */
-const CTL_START = 7, CTL_STOP = 8, CTL_HOME = 9, CTL_PULSE = 0.8;
+const CTL_START = 7, CTL_STOP = 8, CTL_HOME = 9, CTL_REBOOT = 10, CTL_PULSE = 0.8;
 let ctlTimer = null, ctlRep = null;
 function ctlPulse(code){
   sitOff(); clearAll();
@@ -758,7 +765,7 @@ function mainTap(){
   const b = mainBtn();
   if (b.act === 'connect') connect();
   else if (b.act === 'unlink') disconnect();
-  else if ((b.act === 'home' || b.act === 'start') && S.a !== CTL_STOP){
+  else if ((b.act === 'home' || b.act === 'start' || b.act === 'reboot') && S.a !== CTL_STOP){
     if (!asked(b.act)){ ask = b.act; askT = performance.now(); return; }
     if (since(askT) < ASK_MIN_MS) return;
     ask = '';
@@ -766,7 +773,7 @@ function mainTap(){
       stopEvT = -1e9;                       // older Pi code: the robot leaves the stopped state now
       homeT = performance.now();
       ctlPulse(CTL_HOME);
-    } else ctlPulse(CTL_START);
+    } else ctlPulse(b.act === 'reboot' ? CTL_REBOOT : CTL_START);
   }
 }
 
@@ -846,18 +853,26 @@ function stopWhy(){
   const g = !what.code && /^stopped: (body button|controller|button)/.exec(what.text);
   return !g ? '' : g[1] === 'controller' ? '조종기 정지로 멈췄습니다' : g[1] === 'button' ? '정지 버튼으로 멈췄습니다' : '몸통 버튼 신호로 멈췄습니다';
 }
+// motor error with a robot that can reboot its drives: E2 once it has stopped, E7 while the check runs, E8 after the scan;
+// not when only the IMU is missing
+const rebootable = e => canReboot && ((e === 2 && phaseIs(2)) || (e === 7 && phaseIs(5)) || (e === 8 && phaseIs(0)))
+                        && !(what.code === e && what.parts.length && what.parts.every(p => p.at < 0));
 function mainBtn(){                      // {act, label, word, hint}; act '' = shown grey, no label = no button
   if (!connected) return linking ? {act: '', label: lost ? '다시 연결' : '연결', word: '연결 중', hint: ''}
                                  : {act: 'connect', label: lost ? '다시 연결' : '연결', word: '연결 안 됨', hint: linkMsg};
   const e = curErr(), unlink = {act: 'unlink', label: '연결 해제', word: '상태 모름', hint: ''};
   if (robotReady()) return asked('start') ? {act: 'start', label: '시작', word: '로봇이 바로 움직입니다'}
                                           : {act: 'start', label: 'RL 시작', word: ''};
+  if (phaseIs(4)) return {...unlink, word: '모터 재부팅 중', hint: '다리에서 손을 떼세요'};
   if (restarting()) return {...unlink, word: '다시 시작하는 중', hint: '점검이 끝나면 호밍합니다'};
   if (e === 1) return {act: '', label: ''};
+  if (rebootable(e)) return asked('reboot') ? {act: 'reboot', label: '재부팅 시작', word: '손을 떼세요. 다리 힘이 풀린 뒤\n모터가 움직이고 호밍까지 이어집니다'}
+                                            : {act: 'reboot', label: '모터 재부팅', word: ''};
   if (e === 7 || e === 8) return unlink;
   if (robotStopped()) return asked('home') ? {act: 'home', label: '호밍 시작', word: held(e) ? '힘이 들어간 채 재시작됩니다' : '로봇 코드가 재시작됩니다'}
                                            : {act: 'home', label: '호밍', word: '정지됨', hint: stopWhy()};
   if (e) return since(phaseT) < 2000 ? {act: '', label: '호밍', word: ''} : unlink;
+  if (phaseIs(5)) return {...unlink, word: '시작 점검 중', hint: '끝나면 호밍합니다'};
   if (phaseIs(0)) return {...unlink, word: '시작 중', hint: '멈추면 몸통 버튼'};
   return unlink;
 }
@@ -873,6 +888,7 @@ function errWhat(e){
 function errHint(e){
   if (e === 5 && !robotReady()) return '다리에 힘이 들어가 있습니다.\n평평한 곳에 놓고 호밍하세요';      // Pi up to RL53: no ready state
   if (e === 2 && held(e)) return '다리에 힘이 들어가 있습니다.\n뒤집고 모터 확인 후 호밍하세요';
+  if (rebootable(e)) return '모터를 재부팅하세요.\n그래도 남으면 전원을 껐다 켜세요';
   return ERR[e][1];
 }
 
